@@ -41,7 +41,7 @@
       "Right" : 104,
       "Start" : 64,
       "PPS" : 20,
-      "AnimationNo" : 2
+      "AnimationNo" : 4
     },
     { "Row" : 13,
       "Left" : 0,
@@ -55,7 +55,7 @@
       "Right" : 216,
       "Start" : 192,
       "PPS" : 15,
-      "AnimationNo" : 8
+      "AnimationNo" : 17
     }
   ],
   "Decorations" : [

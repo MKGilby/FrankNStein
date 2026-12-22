@@ -9,13 +9,12 @@
     "StartFrame" : 0,
     "Looped" : true,
     "RandomStart" : true,
+    "Pingpong" : true,
     "Frames" : [
       { "x" : 0, "y" : 0 },
       { "x" : 16, "y" : 0 },
       { "x" : 32, "y" : 0 },
-      { "x" : 48, "y" : 0 },
-      { "x" : 64, "y" : 0 },
-      { "x" : 80, "y" : 0 }
+      { "x" : 48, "y" : 0 }
     ] },
   { "Type" : "TimeBased",
     "Name" : "Mons03Left",
@@ -27,12 +26,11 @@
     "StartFrame" : 0,
     "Looped" : true,
     "RandomStart" : true,
+    "Pingpong" : true,
     "Frames" : [
-      { "x" : 80, "y" : 0 },
       { "x" : 64, "y" : 0 },
-      { "x" : 48, "y" : 0 },
-      { "x" : 32, "y" : 0 },
-      { "x" : 16, "y" : 0 },
-      { "x" : 0, "y" : 0 }
+      { "x" : 80, "y" : 0 },
+      { "x" : 96, "y" : 0 },
+      { "x" : 112, "y" : 0 }
     ] }
 ] }
