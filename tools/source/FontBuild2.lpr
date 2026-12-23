@@ -12,6 +12,9 @@
     - Using top-left pixel as empty pixel when scanning
   V1.0.4
     - Added -help
+  V1.0.5
+    - Added -json switch to save the font data into a JSON file instead
+      of embedding into the PNG.
 }
 
 program FontBuild2;
@@ -27,6 +30,7 @@ uses
 //  ARGBImageCELReaderUnit,
 //  ARGBImageTGAReaderUnit,
   ARGBImagePNGReaderUnit,
+  ARGBImageJSONWriterUnit,
 //  ARGBImageGIFReaderUnit,
   Logger,
   MKToolbox,
@@ -50,7 +54,8 @@ type
     CharSet:string;
     IsFixedWidth,
     IsColorKey,
-    IsSort:boolean;
+    IsSort,
+    IsJSON:boolean;  // Save font data as JSON
     CharSetIndex:integer;
     FontBuilder:TFontBuilder;
     function DecodeCharset(input:string):string;
@@ -81,6 +86,7 @@ begin
   IsSort:=false;
   IsFixedWidth:=false;
   IsColorKey:=false;
+  IsJSON:=false;
   OutputFilename:='';
   MKStreamOpener.AddDirectory('.',0);
 end;
@@ -88,11 +94,11 @@ end;
 procedure TMain.Run;
 begin
   if GetParameters then begin
-    FontBuilder:=TFontBuilder.Create(IsSort,IsFixedWidth,IsColorKey,true);
+    FontBuilder:=TFontBuilder.Create(IsSort,IsFixedWidth,IsColorKey,true,IsJSON);
     try
-    LoadImages;
-    writeln('Constructing font...');
-    FontBuilder.BuildFont(ChangeFileExt(OutputFilename,'.png'));
+      LoadImages;
+      writeln('Constructing font...');
+      FontBuilder.BuildFont(ChangeFileExt(OutputFilename,'.png'));
     finally
       FontBuilder.Free;
     end;
@@ -126,6 +132,7 @@ begin
 end;
 
 function TMain.GetParameters:boolean;
+var s:string;
 begin
   Result:=false;
   writeln(Format('MKSZTSZ Font Builder2 V%s - (C) 2021-%s Gilby/MKSZTSZ',[GetVersionString,copy(BDATE,1,4)]));
@@ -162,6 +169,7 @@ begin
     writeln('    -colorkey: Sets the black color transparent.');
     writeln('    -sort: Makes the font be constructed in ascii order');
     writeln('           instead of the order in Chars.');
+    writeln('    -json: Saves font data to JSON instead of embedding in PNG.');
     writeln;
     writeln('Example:');
     writeln;
@@ -184,6 +192,13 @@ begin
       IsFixedWidth:=IsFixedWidth or (Parameters.IndexOfSwitch('fixedwidth',true)>-1);
       IsColorKey:=Parameters.IndexOfSwitch('colorkey',true)>-1;
       IsSort:=Parameters.IndexOfSwitch('sort',true)>-1;
+      IsJSON:=Parameters.IndexOfSwitch('json',true)>-1;
+      s:='    ';
+      if IsFixedWidth then s[1]:='X';
+      if IsColorKey then s[2]:='X';
+      if IsSort then s[3]:='X';
+      if IsJSON then s[4]:='X';
+      writeln(Format('  [%s] FixedWidth   [%s] Colorkey   [%s] Sort   [%s] JSON',[s[1],s[2],s[3],s[4]]));
       Charset:=Parameters.GetNextOfSwitch('charset',true);
       if Charset='' then raise Exception.Create('Missing charset parameter!');
       Charset:=DecodeCharset(Charset);

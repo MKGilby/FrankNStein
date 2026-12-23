@@ -33,6 +33,9 @@
 //    * Cropping algorythm treats a pixel empty, when:
 //       - alpha channel is 0, or
 //       - r,g and b channels are all 0.
+//  V1.04: Gilby - 2026.12.22
+//    * TFontBuilder now can save the font data to JSON instead of embedding
+//      it into the PNG.
 
 unit FontBuilderUnit;
 
@@ -64,7 +67,7 @@ type
   { TFontBuilder }
 
   TFontBuilder=class
-    constructor Create(iIsSort,iIsFixedWidth,iIsColorkey,iDontCrop:boolean);
+    constructor Create(iIsSort,iIsFixedWidth,iIsColorkey,iDontCrop,iFontDataAsJSON:boolean);
     destructor Destroy; override;
     procedure AddChar(pImage:TARGBImage;pChar:char);
     procedure BuildFont(pOutFilename:string);
@@ -73,7 +76,8 @@ type
     fIsFixedWidth,
     fIsColorkey,
     fIsSort,
-    fDontCrop:boolean;
+    fDontCrop,
+    fFontDataAsJSON:boolean;
     procedure SortLetters;
   end;
 
@@ -83,7 +87,7 @@ uses SysUtils, FontDataUnit, ARGBImagePNGWriterUnit, Logger;
 
 const
   Fstr={$I %FILE%}+', ';
-  Version='1.03';
+  Version='1.04';
 
 // -   --  --- ----------------------------------------------[ TCharImage ] ---
 
@@ -129,13 +133,15 @@ end;
 
 // -   --  --- --------------------------------------------[ TFontBuilder ] ---
 
-constructor TFontBuilder.Create(iIsSort,iIsFixedWidth,iIsColorkey,iDontCrop:boolean);
+constructor TFontBuilder.Create(iIsSort, iIsFixedWidth, iIsColorkey, iDontCrop,
+  iFontDataAsJSON: boolean);
 begin
   fImages:=TCharImages.Create;
   fIsFixedWidth:=iIsFixedWidth;
   fIsColorkey:=iIsColorkey;
   fIsSort:=iIsSort;
   fDontCrop:=iDontCrop;
+  fFontDataAsJSON:=iFontDataAsJSON;
 end;
 
 destructor TFontBuilder.Destroy;
@@ -198,6 +204,12 @@ begin
     end;
   //  writeln('Saving font file...');
     if fIsColorKey then Font.SetColorKey(0,0,0);
+    if fFontDataAsJSON then begin
+      writeln('JSON!');
+      Font.WriteFile(ChangeFileExt(pOutFilename,'.json'),'JSON');
+//      Font.FontData.Free;
+      Font.FontData:=Nil;
+    end else writeln('No JSON!');
     Font.WriteFile(pOutFilename,'PNG');
     FreeAndNil(Font);
   end else
