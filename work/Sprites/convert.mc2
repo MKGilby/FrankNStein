@@ -42,6 +42,8 @@ m createatlas 310 200 1 2
 
 ; Save
 m crop2 2
+w json msprites.json 2
+m clearextra 2
 w png msprites.png 2
 
 
@@ -74,6 +76,8 @@ m addall 3 2
 
 ; Save
 m crop2 2
+w json sprites.json 2
+m clearextra 2
 w png sprites.png 2
 
 
@@ -90,4 +94,6 @@ w png tiles.png 1
 m createatlas 100 100 1 2
 ! addsprite shockedprof shocking 2
 m crop2 2
+w json shocking.json 2
+m clearextra 2
 w png shocking.png 2
