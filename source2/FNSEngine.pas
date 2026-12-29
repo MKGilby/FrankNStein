@@ -33,8 +33,10 @@ type
     procedure UpdateActiveGamepad;
   public
     constructor Create(AWindowWidth, AWindowHeight, ALogicalWidth, ALogicalHeight: Integer;
-      const ATitle: string; ATargetFPS: Integer = 60);
+      const ATitle: string; ATargetFPS: Integer = 0);
     destructor Destroy; override;
+
+    procedure SetFPSLimit(AFPS: Integer);
 
     procedure BeginLogicalFrame(const AClearColor: TColorB);
     procedure EndLogicalFrame;
@@ -126,16 +128,26 @@ begin
 
   // Disable automatic ESC-to-close so ESC can navigate back between screens.
   SetExitKey(KEY_NULL);
-  if ATargetFPS > 0 then
-    SetTargetFPS(ATargetFPS);
+  SetTargetFPS(ATargetFPS); // 0 = follow monitor VSync refresh rate
 
   fRenderTarget := LoadRenderTexture(fLogicalWidth, fLogicalHeight);
   SetTextureFilter(fRenderTarget.texture, TEXTURE_FILTER_POINT);
   fInitialized := True;
 
   UpdateActiveGamepad;
-  Log.LogStatus(Format('Raylib window initialized (%dx%d, logical %dx%d)',
-    [AWindowWidth, AWindowHeight, fLogicalWidth, fLogicalHeight]), 'FNSEngine');
+  if ATargetFPS > 0 then
+    Log.LogStatus(Format('Raylib window initialized (%dx%d, logical %dx%d, target %d FPS)',
+      [AWindowWidth, AWindowHeight, fLogicalWidth, fLogicalHeight, ATargetFPS]), 'FNSEngine')
+  else
+    Log.LogStatus(Format('Raylib window initialized (%dx%d, logical %dx%d, VSync)',
+      [AWindowWidth, AWindowHeight, fLogicalWidth, fLogicalHeight]), 'FNSEngine');
+end;
+
+procedure TGameEngine.SetFPSLimit(AFPS: Integer);
+begin
+  if AFPS < 0 then
+    AFPS := 0;
+  SetTargetFPS(AFPS);
 end;
 
 destructor TGameEngine.Destroy;

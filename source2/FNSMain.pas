@@ -60,8 +60,7 @@ begin
     WINDOW_HEIGHT,
     LOGICAL_WINDOW_WIDTH,
     LOGICAL_WINDOW_HEIGHT,
-    Title,
-    60
+    Title
   );
 
   LoadAssets;
