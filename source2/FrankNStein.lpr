@@ -17,17 +17,19 @@ uses
 
 const
   BDATE = {$i %DATE%};
+  BETA = true;
 
 function GetVersionString: string;
 var
-  PV: TProgramVersion;
+  PV: TProgramVersion;s:string;
 begin
   if GetProgramVersion(PV) then
   begin
+    if BETA then s:='beta ' else s:='';
     if PV.Revision = 0 then
-      Result := Format('%d.%d build %d', [PV.Major, PV.Minor, PV.Build])
+      Result := Format('%d.%d %sbuild %d', [PV.Major, PV.Minor, s, PV.Build])
     else
-      Result := Format('%d.%d.%d build %d', [PV.Major, PV.Minor, PV.Revision, PV.Build]);
+      Result := Format('%d.%d.%d %sbuild %d', [PV.Major, PV.Minor, PV.Revision, s, PV.Build]);
   end
   else
     Result := '2.0 dev';
