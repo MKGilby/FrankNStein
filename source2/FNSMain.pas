@@ -22,12 +22,13 @@ type
     procedure Run;
   private
     fBuildYear:string;
+    procedure DrawOverlay;
   end;
 
 implementation
 
 uses
-  FNSLog, FNSAssetPaths, FNSEngine, FNSShared, FNSStartScreen, FNSSlotSelector,
+  FNSLog, FNSAssetPaths, FNSEngine, FNSShared, FNSFont, FNSStartScreen, FNSSlotSelector,
   FNSMapSelect, FNSPlay1Map;
 
 { TMain }
@@ -66,8 +67,15 @@ begin
   LoadAssets;
   if Assigned(Audio) then
     Engine.OnFrameUpdate := Audio.Update;
+  Engine.OnDrawOverlay := DrawOverlay;
 
   fBuildYear:=copy(ABuildDate,1,4);
+end;
+
+procedure TMain.DrawOverlay;
+begin
+  if Assigned(MM) then
+    MM.Fonts['Lime'].OutText(Format('%.3d', [Engine.CurrentFPS]), 0, 0, mjLeft);
 end;
 
 destructor TMain.Destroy;

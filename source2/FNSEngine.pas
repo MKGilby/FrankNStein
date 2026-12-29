@@ -30,6 +30,7 @@ type
     fTerminate: Boolean;
     fActiveGamepad: Integer;
     fOnFrameUpdate: TFrameUpdateCallback;
+    fOnDrawOverlay: TFrameUpdateCallback;
     procedure UpdateActiveGamepad;
   public
     constructor Create(AWindowWidth, AWindowHeight, ALogicalWidth, ALogicalHeight: Integer;
@@ -73,6 +74,7 @@ type
     property LogicalHeight: Integer read fLogicalHeight;
     property ActiveGamepad: Integer read fActiveGamepad;
     property OnFrameUpdate: TFrameUpdateCallback read fOnFrameUpdate write fOnFrameUpdate;
+    property OnDrawOverlay: TFrameUpdateCallback read fOnDrawOverlay write fOnDrawOverlay;
   end;
 
 implementation
@@ -114,6 +116,7 @@ begin
   fActiveGamepad := -1;
   fInitialized := False;
   fOnFrameUpdate := nil;
+  fOnDrawOverlay := nil;
 
   {$IFDEF DEBUG}
   SetTraceLogLevel(LOG_WARNING);
@@ -195,6 +198,9 @@ var
   Scale, DstW, DstH, DstX, DstY: Single;
   SrcRect, DstRect: TRectangle;
 begin
+  if Assigned(fOnDrawOverlay) then
+    fOnDrawOverlay;
+
   EndTextureMode;
 
   WinW := GetScreenWidth;

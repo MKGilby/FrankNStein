@@ -128,7 +128,10 @@ procedure FreeAssets;
 begin
   Log.LogStatus('Freeing assets...', 'FNSShared');
   if Assigned(Engine) then
+  begin
     Engine.OnFrameUpdate := nil;
+    Engine.OnDrawOverlay := nil;
+  end;
   FreeAndNil(Audio);
   FreeAndNil(VMU);
   FreeAndNil(MapList);

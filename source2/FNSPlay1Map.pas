@@ -135,7 +135,6 @@ begin
     Engine.BeginLogicalFrame(MakeColor(0, 0, 0, 255));
 
       Draw;
-      MM.Fonts['Lime'].OutText(Format('%.3d', [Engine.CurrentFPS]), 0, 0, mjLeft);
 
       if Paused then
       begin
