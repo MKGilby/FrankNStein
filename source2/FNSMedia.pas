@@ -109,16 +109,27 @@ end;
 
 procedure TMediaManager.LoadTexture(const APngRelPath, AName: string);
 var
-  FullPath: string;
+  Data: TBytes;
+  Ext: AnsiString;
+  Img: TImage;
   Tex, OldTex: TTexture2D;
 begin
-  FullPath := Assets.ResolvePath(APngRelPath);
-  if FullPath = '' then
-    raise Exception.CreateFmt('Texture asset not found: %s', [APngRelPath]);
+  Data := Assets.LoadBytes(APngRelPath);
+  if Length(Data) = 0 then
+    raise Exception.CreateFmt('Texture asset is empty: %s', [APngRelPath]);
 
-  Tex := raylib.LoadTexture(PAnsiChar(AnsiString(FullPath)));
+  Ext := AnsiString(LowerCase(ExtractFileExt(APngRelPath)));
+  Img := LoadImageFromMemory(PAnsiChar(Ext), @Data[0], Length(Data));
+  if Img.data = nil then
+    raise Exception.CreateFmt('Raylib failed to decode texture image: %s', [APngRelPath]);
+  try
+    Tex := LoadTextureFromImage(Img);
+  finally
+    UnloadImage(Img);
+  end;
+
   if Tex.id = 0 then
-    raise Exception.CreateFmt('Raylib failed to load texture: %s', [FullPath]);
+    raise Exception.CreateFmt('Raylib failed to upload texture: %s', [APngRelPath]);
 
   SetTextureFilter(Tex, TEXTURE_FILTER_POINT);
 
@@ -144,16 +155,19 @@ end;
 
 procedure TMediaManager.LoadCPUImage(const APngRelPath, AName: string);
 var
-  FullPath: string;
+  Data: TBytes;
+  Ext: AnsiString;
   Img, OldImg: TImage;
 begin
-  FullPath := Assets.ResolvePath(APngRelPath);
-  if FullPath = '' then
-    raise Exception.CreateFmt('Image asset not found: %s', [APngRelPath]);
+  Data := Assets.LoadBytes(APngRelPath);
+  if Length(Data) = 0 then
+    raise Exception.CreateFmt('Image asset is empty: %s', [APngRelPath]);
 
-  Img := LoadImage(PAnsiChar(AnsiString(FullPath)));
+  Ext := AnsiString(LowerCase(ExtractFileExt(APngRelPath)));
+  Img := LoadImageFromMemory(PAnsiChar(Ext), @Data[0], Length(Data));
   if Img.data = nil then
-    raise Exception.CreateFmt('Raylib failed to load CPU image: %s', [FullPath]);
+    raise Exception.CreateFmt('Raylib failed to decode CPU image: %s', [APngRelPath]);
+  ImageFormat(@Img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
 
   if fImages.TryGetValue(AName, OldImg) and (OldImg.data <> nil) then
     UnloadImage(OldImg);

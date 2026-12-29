@@ -10,7 +10,7 @@ unit FNSShared;
 interface
 
 uses
-  SysUtils, raylib, FNSEngine, FNSMedia;
+  SysUtils, raylib, FNSEngine, FNSMedia, FNSVMU, FNSJsonMap, FNSAudio;
 
 const
   LOGICAL_WINDOW_WIDTH = 256;
@@ -52,6 +52,9 @@ const
 var
   Engine: TGameEngine;
   MM: TMediaManager;
+  VMU: TVMU;
+  MapList: TMapList;
+  Audio: TAudioManager;
 
 function DefaultColor(AIndex: Integer; AAlpha: Byte = 255): TColorB; inline;
 procedure LoadAssets;
@@ -104,12 +107,31 @@ begin
   MM.LoadCPUImage('backwall.png', 'Stones');
   MM.LoadCPUImage('tiles.png', 'Tiles');
 
+  Log.LogStatus('  Maps metadata...', 'FNSShared');
+  MapList := TMapList.Create;
+  MapList.Load;
+
+  Log.LogStatus('  Protected VMU...', 'FNSShared');
+  VMU := TVMU.Create;
+  VMU.MapCount := MapList.Count;
+
+  Log.LogStatus('  Audio (Raylib + libopenmpt)...', 'FNSShared');
+  Audio := TAudioManager.Create;
+  Audio.MusicVolume := VMU.Config.MusicVolume;
+  Audio.SoundVolume := VMU.Config.SoundVolume;
+  Audio.LoadMusic('music' + PathDelim + 'rb_theme.mo3', 'Main', True);
+
   Log.LogStatus('Assets loaded.', 'FNSShared');
 end;
 
 procedure FreeAssets;
 begin
   Log.LogStatus('Freeing assets...', 'FNSShared');
+  if Assigned(Engine) then
+    Engine.OnFrameUpdate := nil;
+  FreeAndNil(Audio);
+  FreeAndNil(VMU);
+  FreeAndNil(MapList);
   FreeAndNil(MM);
 end;
 

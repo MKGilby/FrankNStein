@@ -62,7 +62,7 @@ type
     fPingPong: Boolean;
     fReverseAnim: Boolean;
     fAlpha: Byte;
-    fFrameDelayCount: Integer;
+    fFrameDelayAccum: Double;
     fTimeAccum: Double;
     fInLoopDelay: Boolean;
     procedure StepFrame;
@@ -261,7 +261,7 @@ begin
   fFinished := False;
   fInLoopDelay := False;
   fTimeAccum := 0.0;
-  fFrameDelayCount := 0;
+  fFrameDelayAccum := 0.0;
 
   if fReverseAnim then
     fDirection := -1
@@ -395,12 +395,24 @@ begin
   end
   else
   begin
-    // Frame-based animation (matches legacy FrameDelay ticks)
-    Inc(fFrameDelayCount);
-    if fFrameDelayCount >= fData.FrameDelay then
+    // Frame-based animation normalized to 60 Hz reference so refresh rate does not change speed
+    if fData.FrameDelay <= 0 then
     begin
-      fFrameDelayCount := 0;
-      StepFrame;
+      fFrameDelayAccum := fFrameDelayAccum + ADeltaTime * 60.0;
+      while (not fFinished) and (fFrameDelayAccum >= 1.0) do
+      begin
+        fFrameDelayAccum := fFrameDelayAccum - 1.0;
+        StepFrame;
+      end;
+    end
+    else
+    begin
+      fFrameDelayAccum := fFrameDelayAccum + ADeltaTime * 60.0;
+      while (not fFinished) and (fFrameDelayAccum >= fData.FrameDelay) do
+      begin
+        fFrameDelayAccum := fFrameDelayAccum - fData.FrameDelay;
+        StepFrame;
+      end;
     end;
   end;
 end;

@@ -25,7 +25,8 @@ type
 implementation
 
 uses
-  FNSLog, FNSAssetPaths, FNSEngine, FNSShared, FNSStartScreen;
+  FNSLog, FNSAssetPaths, FNSEngine, FNSShared, FNSStartScreen, FNSSlotSelector,
+  FNSMapSelect, FNSPlay1Map;
 
 { TMain }
 
@@ -40,8 +41,10 @@ begin
   Log.MinLevel := llAll;
   Assets.AddDirectory('..' + PathDelim + 'data');
   Assets.AddDirectory('data');
+  Assets.AddArchive('FrankNStein.pak');
   {$ELSE}
   Log.MinLevel := llStatus;
+  Assets.AddArchive('FrankNStein.pak');
   Assets.AddDirectory('data');
   Assets.AddDirectory('..' + PathDelim + 'data');
   Assets.AddDirectory('.');
@@ -60,6 +63,8 @@ begin
   );
 
   LoadAssets;
+  if Assigned(Audio) then
+    Engine.OnFrameUpdate := Audio.Update;
 end;
 
 destructor TMain.Destroy;
@@ -71,9 +76,15 @@ end;
 
 procedure TMain.Run;
 var
-  Res: Integer;
+  Res, SelectedMap: Integer;
   StartScreen: TStartScreen;
+  SlotSelector: TSlotSelector;
+  MapSelect: TMapSelect;
+  Play1Map: TPlay1Map;
 begin
+  if Assigned(Audio) then
+    Audio.PlayMusic('Main');
+
   StartScreen := TStartScreen.Create;
   try
     Res := StartScreen.Run;
@@ -82,7 +93,49 @@ begin
   end;
 
   if Res = RES_SUCCESS then
-    Log.LogStatus('StartScreen confirmed (next step: SlotSelector)', 'FNSMain');
+  begin
+    repeat
+      SlotSelector := TSlotSelector.Create;
+      try
+        Res := SlotSelector.Run;
+      finally
+        SlotSelector.Free;
+      end;
+
+      if Res = RES_SUCCESS then
+      begin
+        VMU.Slots[VMU.Config.LastUsedSlot].IsUsed := True;
+        VMU.Slots[VMU.Config.LastUsedSlot].UpdateLastUsed;
+        VMU.Save;
+
+        repeat
+          MapSelect := TMapSelect.Create(VMU.Slots[VMU.Config.LastUsedSlot].LastPlayedMap);
+          try
+            Res := MapSelect.Run;
+          finally
+            MapSelect.Free;
+          end;
+
+          if Res > RES_NONE then
+          begin
+            SelectedMap := Res - 1;
+            VMU.Slots[VMU.Config.LastUsedSlot].LastPlayedMap := SelectedMap;
+            VMU.Save;
+
+            Play1Map := TPlay1Map.Create(SelectedMap);
+            try
+              Res := Play1Map.Run;
+            finally
+              Play1Map.Free;
+            end;
+
+            if Res = RES_BACK then
+              Res := RES_NONE;
+          end;
+        until (Res = RES_TERMINATE) or (Res = RES_BACK);
+      end;
+    until Res = RES_TERMINATE;
+  end;
 end;
 
 end.

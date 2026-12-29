@@ -99,20 +99,31 @@ uses
 
 constructor TBitmapFontSheet.Create(const APngRelPath: string);
 var
-  FullPngPath: string;
+  Data: TBytes;
+  Ext: AnsiString;
+  Img: TImage;
 begin
   inherited Create;
   FillChar(fCharBoxes, SizeOf(fCharBoxes), 0);
   fLoaded := False;
   fHeight := 0;
 
-  FullPngPath := Assets.ResolvePath(APngRelPath);
-  if FullPngPath = '' then
-    raise Exception.CreateFmt('Font texture not found: %s', [APngRelPath]);
+  Data := Assets.LoadBytes(APngRelPath);
+  if Length(Data) = 0 then
+    raise Exception.CreateFmt('Font texture asset is empty: %s', [APngRelPath]);
 
-  fTexture := LoadTexture(PAnsiChar(AnsiString(FullPngPath)));
+  Ext := AnsiString(LowerCase(ExtractFileExt(APngRelPath)));
+  Img := LoadImageFromMemory(PAnsiChar(Ext), @Data[0], Length(Data));
+  if Img.data = nil then
+    raise Exception.CreateFmt('Raylib failed to decode font image: %s', [APngRelPath]);
+  try
+    fTexture := LoadTextureFromImage(Img);
+  finally
+    UnloadImage(Img);
+  end;
+
   if fTexture.id = 0 then
-    raise Exception.CreateFmt('Raylib failed to load font texture: %s', [FullPngPath]);
+    raise Exception.CreateFmt('Raylib failed to upload font texture: %s', [APngRelPath]);
 
   SetTextureFilter(fTexture, TEXTURE_FILTER_POINT);
   fLoaded := True;

@@ -17,6 +17,8 @@ function MakeRect(X, Y, W, H: Single): TRectangle; inline;
 function MakeVec2(X, Y: Single): TVector2; inline;
 
 type
+  TFrameUpdateCallback = procedure of object;
+
   { TGameEngine }
 
   TGameEngine = class
@@ -27,6 +29,7 @@ type
     fInitialized: Boolean;
     fTerminate: Boolean;
     fActiveGamepad: Integer;
+    fOnFrameUpdate: TFrameUpdateCallback;
     procedure UpdateActiveGamepad;
   public
     constructor Create(AWindowWidth, AWindowHeight, ALogicalWidth, ALogicalHeight: Integer;
@@ -67,6 +70,7 @@ type
     property LogicalWidth: Integer read fLogicalWidth;
     property LogicalHeight: Integer read fLogicalHeight;
     property ActiveGamepad: Integer read fActiveGamepad;
+    property OnFrameUpdate: TFrameUpdateCallback read fOnFrameUpdate write fOnFrameUpdate;
   end;
 
 implementation
@@ -107,6 +111,7 @@ begin
   fTerminate := False;
   fActiveGamepad := -1;
   fInitialized := False;
+  fOnFrameUpdate := nil;
 
   {$IFDEF DEBUG}
   SetTraceLogLevel(LOG_WARNING);
@@ -196,6 +201,9 @@ begin
     ClearBackground(BLACK);
     DrawTexturePro(fRenderTarget.texture, SrcRect, DstRect, MakeVec2(0, 0), 0.0, WHITE);
   EndDrawing;
+
+  if Assigned(fOnFrameUpdate) then
+    fOnFrameUpdate;
 
   if WindowShouldClose then
     fTerminate := True;
