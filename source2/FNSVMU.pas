@@ -13,7 +13,7 @@ uses
   SysUtils, Classes;
 
 const
-  VMU_FILENAME = 'FrankNStein.sav';
+  VMU_FILENAME = 'FrankNStein.vmu';
   MAX_SLOTS = 3;
 
 type
