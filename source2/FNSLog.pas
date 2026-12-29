@@ -10,7 +10,7 @@ unit FNSLog;
 interface
 
 uses
-  SysUtils, EventLog;
+  SysUtils, Classes;
 
 type
   TFNSLogLevel = (llAll, llDebug, llStatus, llWarning, llError, llNone);
@@ -19,11 +19,10 @@ type
 
   TFNSLogger = class
   private
-    fEventLog: TEventLog;
+    fStream: TFileStream;
     fMinLevel: TFNSLogLevel;
     fConsoleOutput: Boolean;
-    procedure WriteEntry(ALevel: TFNSLogLevel; AEventType: TEventType;
-      const AMsg, ALocation: string);
+    procedure WriteEntry(ALevel: TFNSLogLevel; const ALevelTag, AMsg: string);
   public
     constructor Create(const AFileName: string = '');
     destructor Destroy; override;
@@ -42,9 +41,6 @@ var
 
 implementation
 
-uses
-  Classes;
-
 { TFNSLogger }
 
 constructor TFNSLogger.Create(const AFileName: string);
@@ -52,6 +48,7 @@ var
   LogPath: string;
 begin
   inherited Create;
+  fStream := nil;
   fMinLevel := llAll;
   fConsoleOutput := False;
 
@@ -60,67 +57,59 @@ begin
   else
     LogPath := ChangeFileExt(ParamStr(0), '.log');
 
-  fEventLog := TEventLog.Create(nil);
   try
-    fEventLog.LogType := ltFile;
-    fEventLog.FileName := LogPath;
-    fEventLog.AppendContent := False;
-    fEventLog.TimeStampFormat := 'yyyy-mm-dd hh:nn:ss';
-    fEventLog.Active := True;
+    fStream := TFileStream.Create(LogPath, fmCreate or fmShareDenyWrite);
   except
     // If log file cannot be opened (e.g., read-only directory), disable file logging gracefully.
-    FreeAndNil(fEventLog);
+    FreeAndNil(fStream);
   end;
 end;
 
 destructor TFNSLogger.Destroy;
 begin
-  if Assigned(fEventLog) then
-  begin
-    fEventLog.Active := False;
-    FreeAndNil(fEventLog);
-  end;
+  FreeAndNil(fStream);
   inherited Destroy;
 end;
 
-procedure TFNSLogger.WriteEntry(ALevel: TFNSLogLevel; AEventType: TEventType;
-  const AMsg, ALocation: string);
+procedure TFNSLogger.WriteEntry(ALevel: TFNSLogLevel; const ALevelTag, AMsg: string);
 var
-  Line: string;
+  Line: UTF8String;
 begin
   if ALevel < fMinLevel then
     Exit;
 
-  if ALocation <> '' then
-    Line := Format('[%s] %s', [ALocation, AMsg])
-  else
-    Line := AMsg;
+  Line := UTF8String(Format('%s %-5s %s%s', [
+    FormatDateTime('yyyy-mm-dd hh:nn:ss', Now),
+    ALevelTag,
+    AMsg,
+    LineEnding
+  ]));
 
-  if Assigned(fEventLog) and fEventLog.Active then
-    fEventLog.Log(AEventType, Line);
+  if Assigned(fStream) then
+    fStream.WriteBuffer(Line[1], Length(Line));
 
   if fConsoleOutput then
-    WriteLn(Line);
+    System.Write(Line);
 end;
 
 procedure TFNSLogger.LogDebug(const AMsg: string; const ALocation: string);
 begin
-  WriteEntry(llDebug, etDebug, AMsg, ALocation);
+  WriteEntry(llDebug, 'DEBUG', AMsg);
 end;
 
 procedure TFNSLogger.LogStatus(const AMsg: string; const ALocation: string);
 begin
-  WriteEntry(llStatus, etInfo, AMsg, ALocation);
+  WriteEntry(llStatus, 'INFO', AMsg);
 end;
 
 procedure TFNSLogger.LogWarning(const AMsg: string; const ALocation: string);
 begin
-  WriteEntry(llWarning, etWarning, AMsg, ALocation);
+  WriteEntry(llWarning, 'WARN', AMsg);
 end;
 
 procedure TFNSLogger.LogError(const AMsg: string; const ALocation: string);
 begin
-  WriteEntry(llError, etError, AMsg, ALocation);
+  WriteEntry(llError, 'ERROR', AMsg);
 end;
 
 initialization
