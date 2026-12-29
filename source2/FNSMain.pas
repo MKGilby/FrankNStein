@@ -20,6 +20,8 @@ type
     constructor Create(const AVersion, ABuildDate: string);
     destructor Destroy; override;
     procedure Run;
+  private
+    fBuildYear:string;
   end;
 
 implementation
@@ -65,6 +67,8 @@ begin
   LoadAssets;
   if Assigned(Audio) then
     Engine.OnFrameUpdate := Audio.Update;
+
+  fBuildYear:=copy(ABuildDate,1,4);
 end;
 
 destructor TMain.Destroy;
@@ -87,7 +91,7 @@ begin
 
   StartScreen := TStartScreen.Create;
   try
-    Res := StartScreen.Run;
+    Res := StartScreen.Run(fBuildYear);
   finally
     StartScreen.Free;
   end;

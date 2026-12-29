@@ -17,7 +17,7 @@ type
 
   TStartScreen = class
   public
-    function Run: Integer;
+    function Run(const ABuildYear: string): Integer;
   end;
 
 implementation
@@ -27,7 +27,7 @@ uses
 
 { TStartScreen }
 
-function TStartScreen.Run: Integer;
+function TStartScreen.Run(const ABuildYear: string): Integer;
 const
   TEXT_TOP = 110;
   FLASH_DELAY_MS = 450;
@@ -55,7 +55,7 @@ begin
 
       MM.Fonts['Blue'].OutText('FRANK N. STEIN RE-BOOTED', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP, mjCenter);
       MM.Fonts['Blue'].OutText('@1984-2011 COLIN STEWART', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 10, mjCenter);
-      MM.Fonts['Pink'].OutText('THIS REFURBICATION @2025 MKSZTSZ', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 22, mjCenter);
+      MM.Fonts['Pink'].OutText('THIS REFURBICATION @'+ABuildYear+' MKSZTSZ', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 22, mjCenter);
       MM.Fonts['Yellow'].OutText('MUSIC AND SOUND - MIKE FRALEY', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 34, mjCenter);
       MM.Fonts['Yellow'].OutText('GFX AND CODE - GILBY', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 44, mjCenter);
       MM.Fonts['Purple'].OutText('DEVELOPED USING RAYLIB (RAY4LAZ)', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 56, mjCenter);

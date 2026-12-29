@@ -35,13 +35,11 @@ end;
 
 {$R *.res}
 
-var
-  App: TMain;
 begin
-  App := TMain.Create(GetVersionString, BDATE);
-  try
-    App.Run;
-  finally
-    App.Free;
-  end;
+  with TMain.Create(GetVersionString, BDATE) do
+    try
+      Run
+    finally
+      Free;
+    end;
 end.
