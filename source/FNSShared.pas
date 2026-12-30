@@ -5,133 +5,137 @@
 
 unit FNSShared;
 
-{$mode Delphi}{$H+}
+{$mode delphi}{$H+}
 
 interface
 
-uses SysUtils, MediaManagerUnit, sdl2, FNSVMU, FNSJsonMap;
+uses
+  SysUtils, raylib, FNSEngine, FNSMedia, FNSVMU, FNSJsonMap, FNSAudio;
 
 const
-  LOGICALWINDOWWIDTH=256;
-  LOGICALWINDOWHEIGHT=192;
-  WINDOWWIDTH=LOGICALWINDOWWIDTH*4;
-  WINDOWHEIGHT=LOGICALWINDOWHEIGHT*4;
-  DEFAULTCOLORS:array[0..2,0..2] of byte=(
-     (24,36,48),   // Main background color
-     (48,24,36),   // Inactive slot background color
-     (64,36,54)    // Active slot background color
+  LOGICAL_WINDOW_WIDTH = 256;
+  LOGICAL_WINDOW_HEIGHT = 192;
+  WINDOW_WIDTH = LOGICAL_WINDOW_WIDTH * 4;
+  WINDOW_HEIGHT = LOGICAL_WINDOW_HEIGHT * 4;
+
+  DEFAULT_COLORS: array[0..2, 0..2] of Byte = (
+    (24, 36, 48),   // Main background color
+    (48, 24, 36),   // Inactive slot background color
+    (64, 36, 54)    // Active slot background color
   );
-  MAPWIDTHINBLOCKS=32;
-  MAPHEIGHTINBLOCKS=22;
 
-  TILE_EMPTY=0;
-  TILE_WALL=1;
-  TILE_SPRING=2;
-  TILE_ICE=3;
-  TILE_ZAPPER=4;
-  TILE_MUD=5;
-  TILE_JUMPER=6;
-  TILE_POLE=7;
-  TILE_LEVER=8;
-  TILE_PIECE=128;
+  MAP_WIDTH_IN_BLOCKS = 32;
+  MAP_HEIGHT_IN_BLOCKS = 22;
 
-  // Split the game loop elapsed time into this tiny fragments (in seconds).
+  TILE_EMPTY = 0;
+  TILE_WALL = 1;
+  TILE_SPRING = 2;
+  TILE_ICE = 3;
+  TILE_ZAPPER = 4;
+  TILE_MUD = 5;
+  TILE_JUMPER = 6;
+  TILE_POLE = 7;
+  TILE_LEVER = 8;
+  TILE_PIECE = 128;
+
+  // Split the game loop elapsed time into this tiny fragment (in seconds).
   // Anything longer than this lets the player fall through walls.
-  MAXTIMESLICE=1/64;
+  MAX_TIME_SLICE = 1 / 64;
   // If one game loop uses more than this time, consider it lag and skip it.
-  MINLAG=1;
+  MIN_LAG = 1.0;
 
-  RES_BACK=-2;
-  RES_TERMINATE=-1;
-  RES_NONE=0;
-  RES_SUCCESS=1;
-
+  RES_BACK = -2;
+  RES_TERMINATE = -1;
+  RES_NONE = 0;
+  RES_SUCCESS = 1;
 
 var
-  MM:TMediaManager;
-  Controller:PSDL_GameController;
-  VMU:TVMU;
-  MapList:TMapList;
-//  Springs:TSprings;
+  Engine: TGameEngine;
+  MM: TMediaManager;
+  VMU: TVMU;
+  MapList: TMapList;
+  Audio: TAudioManager;
 
+function DefaultColor(AIndex: Integer; AAlpha: Byte = 255): TColorB; inline;
 procedure LoadAssets;
 procedure FreeAssets;
 
 implementation
 
-uses Logger;
+uses
+  FNSLog;
 
-procedure LoadFont(name:string;r,g,b:integer);
+function DefaultColor(AIndex: Integer; AAlpha: Byte): TColorB;
 begin
-  MM.Load('cs_font.png',Name,MM_DONTKEEPIMAGE);
-  MM.Fonts[Name].SpaceSpace:=7;
-  MM.Fonts[Name].SetRecolorExcludeChars(#128#129#130#131);
-  MM.Fonts[Name].SetColor(r,g,b);
-end;
-
-procedure LoadFont2(name:string;r,g,b:integer);
-begin
-  MM.Load('meterfont.png',Name,MM_DONTKEEPIMAGE);
-  MM.Fonts[Name].SpaceSpace:=3;
-  MM.Fonts[Name].SetColor(r,g,b);
+  Result := MakeColor(
+    DEFAULT_COLORS[AIndex, 0],
+    DEFAULT_COLORS[AIndex, 1],
+    DEFAULT_COLORS[AIndex, 2],
+    AAlpha
+  );
 end;
 
 procedure LoadAssets;
 begin
-  Log.LogStatus('Loading assets...');
-  MM:=TMediaManager.Create;
-  Log.LogStatus('  Fonts...');
-  Log.Trace('Before fonts: '+inttostr(GetHeapStatus.TotalAllocated));
-  LoadFont('White',255,255,255); // 0
-  LoadFont('Blue',40,128,240);   // 1
-  LoadFont('Green',40,240,128);  // 2
-  LoadFont('Yellow',240,128,40); // 3
-  LoadFont('Pink',240,40,128);   // 4
-  LoadFont('Purple',128,40,240); // 5
-  LoadFont('Lime',128,240,40);   // 6
+  Log.LogStatus('Loading assets...', 'FNSShared');
+  MM := TMediaManager.Create;
 
-  LoadFont2('Meter',8,8,8);
-  LoadFont2('MeterShadow',144,144,140);
+  Log.LogStatus('  Fonts...', 'FNSShared');
+  MM.LoadFontSheet('cs_font.png', 'cs_font');
+  MM.AddFontVariant('White',  'cs_font', MakeColor(255, 255, 255), 7, #128#129#130#131); // 0
+  MM.AddFontVariant('Blue',   'cs_font', MakeColor(40, 128, 240),  7, #128#129#130#131); // 1
+  MM.AddFontVariant('Green',  'cs_font', MakeColor(40, 240, 128),  7, #128#129#130#131); // 2
+  MM.AddFontVariant('Yellow', 'cs_font', MakeColor(240, 128, 40),  7, #128#129#130#131); // 3
+  MM.AddFontVariant('Pink',   'cs_font', MakeColor(240, 40, 128),  7, #128#129#130#131); // 4
+  MM.AddFontVariant('Purple', 'cs_font', MakeColor(128, 40, 240),  7, #128#129#130#131); // 5
+  MM.AddFontVariant('Lime',   'cs_font', MakeColor(128, 240, 40),  7, #128#129#130#131); // 6
 
-  Log.Trace('After fonts: '+inttostr(GetHeapStatus.TotalAllocated));
-  Log.LogStatus('  Logo...');
-  MM.Load('logo.png','Logo',MM_CREATETEXTUREONLY);
-  MM.Load('spectrum.png','Speccy',MM_CREATETEXTUREONLY);
-  Log.Trace('After logo: '+inttostr(GetHeapStatus.TotalAllocated));
-  Log.LogStatus('  Sprites...');
-  MM.Load('sprites.png','Sprites');
-  MM.Load('msprites.png','MaskedSprites',MM_CREATEMASKFORANIMATIONFRAMES);
-  MM.Load('shocking.png','Shocking',MM_CREATEMASKFORANIMATIONFRAMES);
-  Log.Trace('After sprites: '+inttostr(GetHeapStatus.TotalAllocated));
-  Log.LogStatus('  Decorations...');
-  MM.Load('backwall.png','Stones');
-  MM.Load('tiles.png','Tiles');
-  Log.Trace('After decorations: '+inttostr(GetHeapStatus.TotalAllocated));
-  Log.LogStatus('  Music...');
-  MM.LoadMusic('music\rb_theme.mo3','Main');
-  Log.Trace('After music: '+inttostr(GetHeapStatus.TotalAllocated));
-  Log.LogStatus('  Maps metadata...');
-  MapList:=TMapList.Create;
+  MM.LoadFontSheet('meterfont.png', 'meterfont');
+  MM.AddFontVariant('Meter',       'meterfont', MakeColor(8, 8, 8),       3, '');
+  MM.AddFontVariant('MeterShadow', 'meterfont', MakeColor(144, 144, 140), 3, '');
+
+  Log.LogStatus('  Static textures...', 'FNSShared');
+  MM.LoadTexture('logo.png', 'Logo');
+  MM.LoadTexture('spectrum.png', 'Speccy');
+
+  Log.LogStatus('  Sprite sheets and animations...', 'FNSShared');
+  MM.LoadSpriteSheet('sprites.png', 'Sprites');
+  MM.LoadSpriteSheet('msprites.png', 'MaskedSprites');
+  MM.LoadSpriteSheet('shocking.png', 'Shocking');
+
+  Log.LogStatus('  CPU images for map rendering...', 'FNSShared');
+  MM.LoadCPUImage('backwall.png', 'Stones');
+  MM.LoadCPUImage('tiles.png', 'Tiles');
+
+  Log.LogStatus('  Maps metadata...', 'FNSShared');
+  MapList := TMapList.Create;
   MapList.Load;
-  Log.Trace('After maps: '+inttostr(GetHeapStatus.TotalAllocated));
-  Log.LogStatus('Loading VMU...');
-  VMU:=TVMU.Create;
-  VMU.MapCount:=MapList.Count;
-  Log.Trace('After VMU: '+inttostr(GetHeapStatus.TotalAllocated));
+
+  Log.LogStatus('  Protected VMU...', 'FNSShared');
+  VMU := TVMU.Create;
+  VMU.MapCount := MapList.Count;
+
+  Log.LogStatus('  Audio (Raylib + libopenmpt)...', 'FNSShared');
+  Audio := TAudioManager.Create;
+  Audio.MusicVolume := VMU.Config.MusicVolume;
+  Audio.SoundVolume := VMU.Config.SoundVolume;
+  Audio.LoadMusic('music' + PathDelim + 'rb_theme.mo3', 'Main', True);
+
+  Log.LogStatus('Assets loaded.', 'FNSShared');
 end;
 
 procedure FreeAssets;
 begin
-  Log.LogStatus('Freeing...');
-  Log.LogStatus('  VMU...');
-  if Assigned(VMU) then VMU.Free;
-  Log.LogStatus('  Maps...');
-  if Assigned(MapList) then MapList.Free;
-  Log.LogStatus('  Assets...');
-  if Assigned(MM) then MM.Free;
+  Log.LogStatus('Freeing assets...', 'FNSShared');
+  if Assigned(Engine) then
+  begin
+    Engine.OnFrameUpdate := nil;
+    Engine.OnDrawOverlay := nil;
+  end;
+  FreeAndNil(Audio);
+  FreeAndNil(VMU);
+  FreeAndNil(MapList);
+  FreeAndNil(MM);
 end;
 
-
-
 end.
-

@@ -10,177 +10,223 @@ unit FNSSlotSelector;
 interface
 
 uses
-  SysUtils, Animation2Unit;
+  SysUtils, FNSAnimation, FNSVMU;
 
 type
+  { TSlotCard }
 
-  { TSlot }
+  TSlotCard = class
+  private
+    fProf: TAnimation;
+    fSlotIndex: Integer;
+    fLeft: Integer;
+    fCompletedMapCount: Integer;
+    fIsUsed: Boolean;
+    fLastDate: string;
+    fLastTime: string;
+  public
+    Active: Boolean;
 
-  TSlot=class
-    constructor Create(iSlot,iLeft:integer);
+    constructor Create(ASlotIndex, ALeft: Integer);
     destructor Destroy; override;
+
+    procedure Update(ADeltaTime: Double);
     procedure Draw;
     procedure UpdateData;
-  private
-    fProf:TAnimation;
-    fSlot:integer;
-    fLeft:integer;
-    fCompletedMapCount:integer;
-    fIsUsed:boolean;
-    fLastDate,fLastTime:string;
-  public
-    Active:boolean;
   end;
 
   { TSlotSelector }
 
-  TSlotSelector=class
+  TSlotSelector = class
+  private
+    fSlots: array[0..MAX_SLOTS - 1] of TSlotCard;
+  public
     constructor Create;
     destructor Destroy; override;
-    function Run:integer;
-  private
-    fSlots:array[0..2] of TSlot;
+
+    function Run: Integer;
   end;
 
 implementation
 
-uses FNSShared, FNSVMU, mk_sdl2, sdl2, MKToolbox;
+uses
+  FNSShared, FNSEngine, FNSFont;
 
 const
-  SLOTWIDTH=76;
-  SLOTSPACE=(LOGICALWINDOWWIDTH-(SLOTWIDTH*3)) div 4;
-  SLOTTOP=42+16;
-  SLOTHEIGHT=112;
-  SLOTLINEHEIGHT=8;
-  SLOTMARGIN=6;
+  SLOT_WIDTH = 76;
+  SLOT_SPACE = (LOGICAL_WINDOW_WIDTH - (SLOT_WIDTH * MAX_SLOTS)) div (MAX_SLOTS + 1);
+  SLOT_TOP = 42 + 16;
+  SLOT_HEIGHT = 112;
+  SLOT_LINE_HEIGHT = 8;
+  SLOT_MARGIN = 6;
 
-{ TSlot }
+{ TSlotCard }
 
-constructor TSlot.Create(iSlot, iLeft: integer);
+constructor TSlotCard.Create(ASlotIndex, ALeft: Integer);
 begin
-  fSlot:=iSlot;
-  fLeft:=iLeft;
-  fProf:=MM.Animations.ItemByName['ProfRight'].SpawnAnimation;
+  inherited Create;
+  fSlotIndex := ASlotIndex;
+  fLeft := ALeft;
+  Active := False;
+  fProf := MM.SpawnAnimation('ProfRight');
   UpdateData;
 end;
 
-destructor TSlot.Destroy;
+destructor TSlotCard.Destroy;
 begin
-  if Assigned(fProf) then fProf.Free;
+  FreeAndNil(fProf);
   inherited Destroy;
 end;
 
-procedure TSlot.Draw;
+procedure TSlotCard.Update(ADeltaTime: Double);
+begin
+  if Active and fIsUsed then
+    fProf.Animate(ADeltaTime);
+end;
 
-  procedure Print(pFont,pText:string;pX,pLine,pAlign:integer);
+procedure TSlotCard.Draw;
+
+  procedure Print(const AFontName, AText: string; AX, ALine, AAlign: Integer);
   begin
-    MM.Fonts[pFont].OutText(pText,fLeft+pX,SLOTTOP+SLOTMARGIN+SLOTLINEHEIGHT*pLine,pAlign);
+    MM.Fonts[AFontName].OutText(AText, fLeft + AX, SLOT_TOP + SLOT_MARGIN + SLOT_LINE_HEIGHT * ALine, AAlign);
   end;
 
 begin
-  Rectangle(fLeft,SLOTTOP,SLOTWIDTH,SLOTHEIGHT,0,0,0);
-  if Active then begin
-    Rectangle(fLeft+1,SLOTTOP+1,SLOTWIDTH-2,SLOTHEIGHT-2,128,128,128);
-    Bar(fLeft+2,SLOTTOP+2,SLOTWIDTH-4,SLOTHEIGHT-4,DEFAULTCOLORS[2,0],DEFAULTCOLORS[2,1],DEFAULTCOLORS[2,2]);
-  end else begin
-    Rectangle(fLeft+1,SLOTTOP+1,SLOTWIDTH-2,SLOTHEIGHT-2,64,64,64);
-    Bar(fLeft+2,SLOTTOP+2,SLOTWIDTH-4,SLOTHEIGHT-4,DEFAULTCOLORS[1,0],DEFAULTCOLORS[1,1],DEFAULTCOLORS[1,2]);
+  Engine.DrawRectOutline(fLeft, SLOT_TOP, SLOT_WIDTH, SLOT_HEIGHT, MakeColor(0, 0, 0));
+  if Active then
+  begin
+    Engine.DrawRectOutline(fLeft + 1, SLOT_TOP + 1, SLOT_WIDTH - 2, SLOT_HEIGHT - 2, MakeColor(128, 128, 128));
+    Engine.DrawBar(fLeft + 2, SLOT_TOP + 2, SLOT_WIDTH - 4, SLOT_HEIGHT - 4, DefaultColor(2));
+  end
+  else
+  begin
+    Engine.DrawRectOutline(fLeft + 1, SLOT_TOP + 1, SLOT_WIDTH - 2, SLOT_HEIGHT - 2, MakeColor(64, 64, 64));
+    Engine.DrawBar(fLeft + 2, SLOT_TOP + 2, SLOT_WIDTH - 4, SLOT_HEIGHT - 4, DefaultColor(1));
   end;
-  Print('Blue',Format('SLOT %d',[fSlot+1]),SLOTWIDTH div 2,0,1);
-  if fIsUsed then begin
-    Print('White','MAPS:',SLOTMARGIN,2,0);
-    Print('Yellow',Format('%d/%d',[fCompletedMapCount,MapList.Count]),SLOTWIDTH-SLOTMARGIN,3,2);
-    Print('White','LAST',SLOTMARGIN,5,0);
-    Print('White','PLAYED:',SLOTWIDTH-SLOTMARGIN,6,2);
-    Print('Yellow',fLastDate,SLOTWIDTH div 2,7,1);
-    Print('Yellow',fLastTime,SLOTWIDTH div 2,8,1);
-    fProf.PutFrame(fLeft+SLOTWIDTH div 2-5,SLOTTOP+SLOTHEIGHT-6-16);
-    if Active then fProf.Animate;
-  end else begin
-    Print('Pink','EMPTY',SLOTWIDTH div 2,7,1);
+
+  Print('Blue', Format('SLOT %d', [fSlotIndex + 1]), SLOT_WIDTH div 2, 0, mjCenter);
+
+  if fIsUsed then
+  begin
+    Print('White', 'MAPS:', SLOT_MARGIN, 2, mjLeft);
+    Print('Yellow', Format('%d/%d', [fCompletedMapCount, MapList.Count]), SLOT_WIDTH - SLOT_MARGIN, 3, mjRight);
+    Print('White', 'LAST', SLOT_MARGIN, 5, mjLeft);
+    Print('White', 'PLAYED:', SLOT_WIDTH - SLOT_MARGIN, 6, mjRight);
+    Print('Yellow', fLastDate, SLOT_WIDTH div 2, 7, mjCenter);
+    Print('Yellow', fLastTime, SLOT_WIDTH div 2, 8, mjCenter);
+    fProf.Draw(fLeft + (SLOT_WIDTH div 2) - 5, SLOT_TOP + SLOT_HEIGHT - 6 - 16);
+  end
+  else
+  begin
+    Print('Pink', 'EMPTY', SLOT_WIDTH div 2, 7, mjCenter);
   end;
 end;
 
-procedure TSlot.UpdateData;
+procedure TSlotCard.UpdateData;
+var
+  Slot: TSaveSlot;
 begin
-  fIsUsed:=VMU.Slots[fSlot].IsUsed;
-  if fIsUsed then begin
-    fLastDate:=StringReplace(DateToStr(VMU.Slots[fSlot].LastUsed,FS),'.','_',[rfReplaceAll]);
-    fLastTime:=TimeToStr(VMU.Slots[fSlot].LastUsed,FS);
-  end else begin
-    fLastDate:='';
-    fLastTime:='';
+  Slot := VMU.Slots[fSlotIndex];
+  fIsUsed := Slot.IsUsed;
+  if fIsUsed then
+  begin
+    fLastDate := FormatDateTime('yyyy_mm_dd', Slot.LastUsed);
+    fLastTime := FormatDateTime('hh:nn:ss', Slot.LastUsed);
+  end
+  else
+  begin
+    fLastDate := '';
+    fLastTime := '';
   end;
-  fCompletedMapCount:=VMU.Slots[fSlot].CompletedMapCount;
+  fCompletedMapCount := Slot.CompletedMapCount;
 end;
 
 { TSlotSelector }
 
 constructor TSlotSelector.Create;
-var i:integer;
+var
+  I: Integer;
 begin
-  for i:=0 to 2 do fSlots[i]:=TSlot.Create(i,SLOTSPACE*(i+1)+SLOTWIDTH*i);
+  inherited Create;
+  for I := 0 to MAX_SLOTS - 1 do
+    fSlots[I] := TSlotCard.Create(I, SLOT_SPACE * (I + 1) + SLOT_WIDTH * I);
 end;
 
 destructor TSlotSelector.Destroy;
-var i:integer;
+var
+  I: Integer;
 begin
-  for i:=0 to 2 do
-    if Assigned(fSlots[i]) then fSlots[i].Free;
+  for I := 0 to MAX_SLOTS - 1 do
+    FreeAndNil(fSlots[I]);
   inherited Destroy;
 end;
 
-function TSlotSelector.Run:integer;
-var i,sl:integer;
+function TSlotSelector.Run: Integer;
+var
+  I, SelectedSlot: Integer;
+  Dt: Double;
 begin
-  Result:=RES_NONE;
-  sl:=VMU.Config.LastUsedSlot;
-  fSlots[sl].Active:=true;
-  ClearKeys;
+  Result := RES_NONE;
+  SelectedSlot := VMU.Config.LastUsedSlot;
+  if (SelectedSlot < 0) or (SelectedSlot >= MAX_SLOTS) then
+    SelectedSlot := 0;
+
+  for I := 0 to MAX_SLOTS - 1 do
+  begin
+    fSlots[I].UpdateData;
+    fSlots[I].Active := (I = SelectedSlot);
+  end;
+
   repeat
-    SDL_SetRenderDrawColor(PrimaryWindow.Renderer,DEFAULTCOLORS[0,0],DEFAULTCOLORS[0,1],DEFAULTCOLORS[0,2],255);
-    SDL_RenderClear(PrimaryWindow.Renderer);
+    Dt := Engine.DeltaTime;
+    for I := 0 to MAX_SLOTS - 1 do
+      fSlots[I].Update(Dt);
 
-    PutTexture(256-24,192-48,MM.Textures.ItemByName['Speccy']);
+    Engine.BeginLogicalFrame(DefaultColor(0));
 
-    MM.Fonts['White'].OutText('SELECT SAVE SLOT',LOGICALWINDOWWIDTH div 2,42,1);
-    if not Assigned(Controller) then begin
-      MM.Fonts['Purple'].OutText('USE '#130' AND '#131' TO SELECT SLOT',LOGICALWINDOWWIDTH div 2,LOGICALWINDOWHEIGHT-20,1);
-      MM.Fonts['Purple'].OutText('PRESS '#128' TO CONTINUE',LOGICALWINDOWWIDTH div 2,LOGICALWINDOWHEIGHT-10,1);
-    end else begin
-      MM.Fonts.OutText(#5'USE '#6'ARROWS'#5' TO SELECT SLOT',LOGICALWINDOWWIDTH div 2,LOGICALWINDOWHEIGHT-20,1);
-      MM.Fonts.OutText(#5'PRESS '#6'SPACE'#5' TO CONTINUE',LOGICALWINDOWWIDTH div 2,LOGICALWINDOWHEIGHT-10,1);
+      Engine.DrawTextureAt(MM.GetTexture('Speccy'), LOGICAL_WINDOW_WIDTH - 24, LOGICAL_WINDOW_HEIGHT - 48);
+      Engine.DrawTextureAt(MM.GetTexture('Logo'), 57, 8);
+
+      MM.Fonts['White'].OutText('SELECT SAVE SLOT', LOGICAL_WINDOW_WIDTH div 2, 42, mjCenter);
+      if Engine.HasGamepad then
+      begin
+        MM.Fonts['Purple'].OutText('USE '#130' AND '#131' TO SELECT SLOT', LOGICAL_WINDOW_WIDTH div 2, LOGICAL_WINDOW_HEIGHT - 20, mjCenter);
+        MM.Fonts['Purple'].OutText('PRESS '#128' TO CONTINUE', LOGICAL_WINDOW_WIDTH div 2, LOGICAL_WINDOW_HEIGHT - 10, mjCenter);
+      end
+      else
+      begin
+        MM.Fonts.OutText(#5'USE '#6'ARROWS'#5' TO SELECT SLOT', LOGICAL_WINDOW_WIDTH div 2, LOGICAL_WINDOW_HEIGHT - 20, mjCenter);
+        MM.Fonts.OutText(#5'PRESS '#6'SPACE'#5' TO CONTINUE', LOGICAL_WINDOW_WIDTH div 2, LOGICAL_WINDOW_HEIGHT - 10, mjCenter);
+      end;
+
+      for I := 0 to MAX_SLOTS - 1 do
+        fSlots[I].Draw;
+
+    Engine.EndLogicalFrame;
+
+    if Engine.IsLeftPressed and (SelectedSlot > 0) then
+    begin
+      fSlots[SelectedSlot].Active := False;
+      Dec(SelectedSlot);
+      fSlots[SelectedSlot].Active := True;
+    end
+    else if Engine.IsRightPressed and (SelectedSlot < MAX_SLOTS - 1) then
+    begin
+      fSlots[SelectedSlot].Active := False;
+      Inc(SelectedSlot);
+      fSlots[SelectedSlot].Active := True;
     end;
-    PutTexture(57,8,MM.Textures.ItemByName['Logo']);
-    for i:=0 to MAXSLOTS-1 do fSlots[i].Draw;
-    FlipNoLimit;
-    HandleMessages;
-    if (keys[SDL_SCANCODE_LEFT] or controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_LEFT])
-        and (sl>0) then begin
-      fSlots[sl].Active:=false;
-      dec(sl);
-      fSlots[sl].Active:=true;
-      keys[SDL_SCANCODE_LEFT]:=false;
-      controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_LEFT]:=false;
+
+    if Engine.IsConfirmPressed then
+    begin
+      VMU.Config.LastUsedSlot := SelectedSlot;
+      Result := RES_SUCCESS;
+    end
+    else if Engine.IsBackPressed or Engine.ShouldTerminate then
+    begin
+      Result := RES_TERMINATE;
     end;
-    if (keys[SDL_SCANCODE_RIGHT] or controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT])
-        and (sl<MAXSLOTS-1) then begin
-      fSlots[sl].Active:=false;
-      inc(sl);
-      fSlots[sl].Active:=true;
-      keys[SDL_SCANCODE_RIGHT]:=false;
-      controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT]:=false;
-    end;
-    if keys[SDL_SCANCODE_RETURN] or keys[SDL_SCANCODE_SPACE] or
-       controllerbuttons[SDL_CONTROLLER_BUTTON_A] then begin
-      VMU.Config.LastUsedSlot:=sl;
-      Result:=RES_SUCCESS;
-    end;
-    if keys[SDL_SCANCODE_ESCAPE] or Terminate or
-       controllerbuttons[SDL_CONTROLLER_BUTTON_B] then Result:=RES_TERMINATE;
-  until Result<>RES_NONE;
-  ClearControllerButtons;
+  until Result <> RES_NONE;
 end;
 
 end.
-

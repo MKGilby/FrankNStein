@@ -1,101 +1,126 @@
+{
+  This file is part of the source code of Frank N Stein Refurbished.
+  See "copyright.txt" for details.
+}
+
 unit FNSLever;
 
-{$mode Delphi}
+{$mode delphi}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Animation2Unit, FNSJsonMap;
+  SysUtils, FNSAnimation, FNSJsonMap;
 
 type
-
-  TLeverMoveRes=(lmrNone,lmrFinished);
+  TLeverMoveRes = (lmrNone, lmrFinished);
+  TLeverState = (lsIdle, lsArmed, lsPushing, lsFinished);
 
   { TLever }
 
-  TLever=class
-    constructor Create(iMap:TJSONMap;iX,iY:integer);
+  TLever = class
+  private
+    fState: TLeverState;
+    fPhase: Double;
+    fX: Integer;
+    fY: Integer;
+    fAnimation: TAnimation;
+  public
+    constructor Create(AMap: TJSONMap; AX, AY: Integer);
     destructor Destroy; override;
+
     procedure Draw;
-    function Move(pTimeUsed:double):TLeverMoveRes;
+    function Move(ADeltaTime: Double): TLeverMoveRes;
     procedure Arm;
     procedure Push;
-  private
-    fState:(sIdle,sArmed,sPushing,sFinished);
-    fFase:double;
-    fX,fY:integer;
-    fAnimation:TAnimation;
-  public
-    property X:integer read fX;
-    property Y:integer read fY;
+
+    property X: Integer read fX;
+    property Y: Integer read fY;
   end;
 
 implementation
 
-uses FNSShared;
+uses
+  FNSShared;
 
 { TLever }
 
-constructor TLever.Create(iMap:TJSONMap; iX,iY:integer);
+constructor TLever.Create(AMap: TJSONMap; AX, AY: Integer);
 begin
-  fX:=iX;
-  fY:=iY;
-  iMap.TileMap.Tiles[fX div 8,fY div 8+1]:=TILE_LEVER;
-  fState:=sIdle;
-  fAnimation:=MM.Animations['Lever'].SpawnAnimation;
+  inherited Create;
+  fX := AX;
+  fY := AY;
+  AMap.TileMap[fX div 8, fY div 8 + 1] := TILE_LEVER;
+  fState := lsIdle;
+  fPhase := 0.0;
+  fAnimation := MM.SpawnAnimation('Lever');
 end;
 
 destructor TLever.Destroy;
 begin
-  fAnimation.Free;
+  FreeAndNil(fAnimation);
   inherited Destroy;
 end;
 
 procedure TLever.Draw;
+var
+  FrameIdx: Integer;
 begin
   case fState of
-    sIdle:fAnimation.PutFrame(fX,fY,0);
-    sArmed:if trunc(fFase*4) mod 2=0 then
-             fAnimation.PutFrame(fX,fY,1)
-           else
-             fAnimation.PutFrame(fX,fY,0);
-    sPushing: fAnimation.PutFrame(fX,fY,1+trunc(fFase*5));
-    sFinished: fAnimation.PutFrame(fX,fY,6);
+    lsIdle:
+      fAnimation.Draw(fX, fY, 0);
+    lsArmed:
+      if (Trunc(fPhase * 4.0) mod 2) = 0 then
+        fAnimation.Draw(fX, fY, 1)
+      else
+        fAnimation.Draw(fX, fY, 0);
+    lsPushing:
+      begin
+        FrameIdx := 1 + Trunc(fPhase * 5.0);
+        if FrameIdx > 6 then FrameIdx := 6;
+        fAnimation.Draw(fX, fY, FrameIdx);
+      end;
+    lsFinished:
+      fAnimation.Draw(fX, fY, 6);
   end;
 end;
 
-function TLever.Move(pTimeUsed: double): TLeverMoveRes;
+function TLever.Move(ADeltaTime: Double): TLeverMoveRes;
 begin
-  Result:=lmrNone;
-  case fstate of
-    sIdle: ;
-    sArmed: fFase:=fFase+pTimeUsed;
-    sPushing: begin
-      fFase:=fFase+pTimeUsed;
-      if fFase>=1 then begin
-        fState:=sFinished;
-        Result:=lmrFinished;
+  Result := lmrNone;
+  case fState of
+    lsIdle: ;
+    lsArmed:
+      fPhase := fPhase + ADeltaTime;
+    lsPushing:
+      begin
+        fPhase := fPhase + ADeltaTime;
+        if fPhase >= 1.0 then
+        begin
+          fState := lsFinished;
+          Result := lmrFinished;
+        end;
       end;
-    end;
-    sFinished: ;
+    lsFinished: ;
   end;
 end;
 
 procedure TLever.Arm;
 begin
-  if fState=sIdle then begin
-    fState:=sArmed;
-    fFase:=0;
+  if fState = lsIdle then
+  begin
+    fState := lsArmed;
+    fPhase := 0.0;
   end;
 end;
 
 procedure TLever.Push;
 begin
-  if fState=sArmed then begin
-    fState:=sPushing;
-    fFase:=0;
+  if fState = lsArmed then
+  begin
+    fState := lsPushing;
+    fPhase := 0.0;
   end;
 end;
 
 end.
-

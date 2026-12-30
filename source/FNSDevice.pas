@@ -10,213 +10,322 @@ unit FNSDevice;
 interface
 
 uses
-  SysUtils, AnimatedSprite2Unit, mk_sdl2, Animation2Unit, FNSJsonMap;
+  SysUtils, FNSAnimation, FNSJsonMap;
 
 type
+  TSkeletonPieceState = (spOnMap, spFloating, spFinished);
+  TDeviceState = (dsIdle, dsAnimating, dsLightFading, dsFinished);
 
   { TSkeletonPiece }
 
-  TSkeletonPiece=class(TAnimatedSprite)
-    procedure SetStartPosition(pX,pY:integer);
-    procedure PickedUp;
-    procedure Move(pTimeUsed:double); reintroduce;
+  TSkeletonPiece = class
   private
-    fStartX,fStartY,fEndX,fEndY:integer;
-    fState:(sOnMap,sFloating,sFinished);  // Not picked up, Floating to place, Finished
-    fFase:double;
+    fX: Integer;
+    fY: Integer;
+    fStartX: Integer;
+    fStartY: Integer;
+    fEndX: Integer;
+    fEndY: Integer;
+    fState: TSkeletonPieceState;
+    fPhase: Double;
+    fAnim: TAnimation;
+  public
+    constructor Create(ATargetX, ATargetY: Integer; AAnim: TAnimation);
+    destructor Destroy; override;
+
+    procedure SetStartPosition(AX, AY: Integer);
+    procedure PickedUp;
+    procedure Move(ADeltaTime: Double);
+    procedure Draw;
+  end;
+
+  { TMapPieceSprite }
+
+  TMapPieceSprite = class
+  private
+    fX: Integer;
+    fY: Integer;
+    fAnim: TAnimation;
+  public
+    constructor Create(AX, AY: Integer; AAnim: TAnimation);
+    destructor Destroy; override;
+
+    procedure Draw;
+
+    property Anim: TAnimation read fAnim;
   end;
 
   { TDevice }
 
-  TDevice=class
-    constructor Create(iMap:TJSONMap);
-    destructor Destroy; override;
-    procedure Draw;
-    procedure Move(pTimeUsed:double);
-    function PickupPiece:boolean;  // Returns true when picked up the last piece
-    procedure StartAnimateMonster;
+  TDevice = class
   private
-    fPieces:array[0..6] of TAnimatedSprite;
-    fSkeleton:array[0..6] of TSkeletonPiece;
-    fOverlay:TAnimation;
-    fMonster:TAnimation;
-    fNextPiece:integer;
-    fState:(dsIdle,dsAnimating,dsLightFading,dsFinished);
-    fFase:double;
+    fPieces: array[0..6] of TMapPieceSprite;
+    fSkeleton: array[0..6] of TSkeletonPiece;
+    fOverlay: TAnimation;
+    fMonster: TAnimation;
+    fNextPiece: Integer;
+    fState: TDeviceState;
+    fPhase: Double;
   public
-    property NextPiece:integer read fNextPiece;
+    constructor Create(AMap: TJSONMap);
+    destructor Destroy; override;
+
+    procedure Draw;
+    procedure Move(ADeltaTime: Double);
+    function PickupPiece: Boolean; // Returns True when the last piece is picked up
+    procedure StartAnimateMonster;
+
+    property NextPiece: Integer read fNextPiece;
+    property State: TDeviceState read fState;
   end;
 
 implementation
 
-uses FNSShared, Logger;
+uses
+  FNSShared, FNSEngine;
 
 const
-  DEVICEINNERLEFT=28*8;
-  DEVICEINNERTOP=2*8;
-  FLOATINGTIME=3;  // in seconds
+  DEVICE_INNER_LEFT = 28 * 8;
+  DEVICE_INNER_TOP = 2 * 8;
+  FLOATING_TIME = 3.0; // seconds
 
 { TSkeletonPiece }
-{$region /fold}
 
-procedure TSkeletonPiece.SetStartPosition(pX,pY:integer);
+constructor TSkeletonPiece.Create(ATargetX, ATargetY: Integer; AAnim: TAnimation);
 begin
-  fEndX:=X;
-  fEndY:=Y;
-  fStartX:=pX;
-  fStartY:=pY;
-  fX:=pX;
-  fY:=pY;
-  fState:=sOnMap;
+  inherited Create;
+  fX := ATargetX;
+  fY := ATargetY;
+  fStartX := ATargetX;
+  fStartY := ATargetY;
+  fEndX := ATargetX;
+  fEndY := ATargetY;
+  fState := spOnMap;
+  fPhase := 0.0;
+  fAnim := AAnim;
+end;
+
+destructor TSkeletonPiece.Destroy;
+begin
+  FreeAndNil(fAnim);
+  inherited Destroy;
+end;
+
+procedure TSkeletonPiece.SetStartPosition(AX, AY: Integer);
+begin
+  fEndX := fX;
+  fEndY := fY;
+  fStartX := AX;
+  fStartY := AY;
+  fX := AX;
+  fY := AY;
+  fState := spOnMap;
 end;
 
 procedure TSkeletonPiece.PickedUp;
 begin
-  fState:=sFloating;
-  fFase:=0;
+  fState := spFloating;
+  fPhase := 0.0;
 end;
 
-procedure TSkeletonPiece.Move(pTimeUsed:double);
+procedure TSkeletonPiece.Move(ADeltaTime: Double);
 begin
-  if fState=sFloating then begin
-    fFase+=pTimeUsed/FLOATINGTIME;
-    if fFase<1 then begin
-      fX:=trunc(fStartX+(fEndX-fStartX)*fFase);
-      fY:=trunc(fStartY+(fEndY-fStartY)*fFase);
-    end else begin
-      fX:=fEndX;
-      fY:=fEndY;
-      fState:=sFinished;
+  if fState = spFloating then
+  begin
+    fPhase := fPhase + ADeltaTime / FLOATING_TIME;
+    if fPhase < 1.0 then
+    begin
+      fX := Trunc(fStartX + (fEndX - fStartX) * fPhase);
+      fY := Trunc(fStartY + (fEndY - fStartY) * fPhase);
+    end
+    else
+    begin
+      fX := fEndX;
+      fY := fEndY;
+      fState := spFinished;
     end;
   end;
 end;
 
-{$endregion}
+procedure TSkeletonPiece.Draw;
+begin
+  if Assigned(fAnim) then
+    fAnim.Draw(fX, fY);
+end;
+
+{ TMapPieceSprite }
+
+constructor TMapPieceSprite.Create(AX, AY: Integer; AAnim: TAnimation);
+begin
+  inherited Create;
+  fX := AX;
+  fY := AY;
+  fAnim := AAnim;
+end;
+
+destructor TMapPieceSprite.Destroy;
+begin
+  FreeAndNil(fAnim);
+  inherited Destroy;
+end;
+
+procedure TMapPieceSprite.Draw;
+begin
+  if Assigned(fAnim) then
+    fAnim.Draw(fX, fY);
+end;
 
 { TDevice }
-{$region /fold}
 
-constructor TDevice.Create(iMap:TJSONMap);
-var i,j,pc:integer;
+constructor TDevice.Create(AMap: TJSONMap);
+var
+  I, J, Pc: Integer;
 begin
-  fNextPiece:=0;
-  fSkeleton[0]:=TSkeletonPiece.Create(DEVICEINNERLEFT+4,DEVICEINNERTOP,
-    MM.Animations.ItemByName['Skeleton1'].SpawnAnimation);
-  fSkeleton[1]:=TSkeletonPiece.Create(DEVICEINNERLEFT,DEVICEINNERTOP+8,
-    MM.Animations.ItemByName['Skeleton2'].SpawnAnimation);
-  fSkeleton[2]:=TSkeletonPiece.Create(DEVICEINNERLEFT+8,DEVICEINNERTOP+8,
-    MM.Animations.ItemByName['Skeleton3'].SpawnAnimation);
-  fSkeleton[3]:=TSkeletonPiece.Create(DEVICEINNERLEFT,DEVICEINNERTOP+16,
-    MM.Animations.ItemByName['Skeleton4'].SpawnAnimation);
-  fSkeleton[4]:=TSkeletonPiece.Create(DEVICEINNERLEFT+8,DEVICEINNERTOP+16,
-    MM.Animations.ItemByName['Skeleton5'].SpawnAnimation);
-  fSkeleton[5]:=TSkeletonPiece.Create(DEVICEINNERLEFT,DEVICEINNERTOP+24,
-    MM.Animations.ItemByName['Skeleton6'].SpawnAnimation);
-  fSkeleton[6]:=TSkeletonPiece.Create(DEVICEINNERLEFT+8,DEVICEINNERTOP+24,
-    MM.Animations.ItemByName['Skeleton7'].SpawnAnimation);
-  pc:=0;
-  for pc:=0 to 6 do
-    for j:=0 to MAPHEIGHTINBLOCKS-1 do
-      for i:=0 to MAPWIDTHINBLOCKS-1 do
-        if iMap.TileMap.Tiles[i,j]=TILE_PIECE+pc then begin
-          fPieces[pc]:=TAnimatedSprite.Create(i*8-1,j*8,
-            MM.Animations.ItemByName[Format('Piece%d',[pc+1])].SpawnAnimation);
-          fSkeleton[pc].SetStartPosition(i*8,j*8);
+  inherited Create;
+  fNextPiece := 0;
+  fState := dsIdle;
+  fPhase := 0.0;
+
+  for Pc := 0 to 6 do
+    fPieces[Pc] := nil;
+
+  fSkeleton[0] := TSkeletonPiece.Create(DEVICE_INNER_LEFT + 4, DEVICE_INNER_TOP,      MM.SpawnAnimation('Skeleton1'));
+  fSkeleton[1] := TSkeletonPiece.Create(DEVICE_INNER_LEFT,     DEVICE_INNER_TOP + 8,  MM.SpawnAnimation('Skeleton2'));
+  fSkeleton[2] := TSkeletonPiece.Create(DEVICE_INNER_LEFT + 8, DEVICE_INNER_TOP + 8,  MM.SpawnAnimation('Skeleton3'));
+  fSkeleton[3] := TSkeletonPiece.Create(DEVICE_INNER_LEFT,     DEVICE_INNER_TOP + 16, MM.SpawnAnimation('Skeleton4'));
+  fSkeleton[4] := TSkeletonPiece.Create(DEVICE_INNER_LEFT + 8, DEVICE_INNER_TOP + 16, MM.SpawnAnimation('Skeleton5'));
+  fSkeleton[5] := TSkeletonPiece.Create(DEVICE_INNER_LEFT,     DEVICE_INNER_TOP + 24, MM.SpawnAnimation('Skeleton6'));
+  fSkeleton[6] := TSkeletonPiece.Create(DEVICE_INNER_LEFT + 8, DEVICE_INNER_TOP + 24, MM.SpawnAnimation('Skeleton7'));
+
+  for Pc := 0 to 6 do
+    for J := 0 to MAP_HEIGHT_IN_BLOCKS - 1 do
+      for I := 0 to MAP_WIDTH_IN_BLOCKS - 1 do
+        if AMap.TileMap[I, J] = TILE_PIECE + Pc then
+        begin
+          FreeAndNil(fPieces[Pc]);
+          fPieces[Pc] := TMapPieceSprite.Create(I * 8 - 1, J * 8,
+            MM.SpawnAnimation(Format('Piece%d', [Pc + 1])));
+          fSkeleton[Pc].SetStartPosition(I * 8, J * 8);
         end;
-  fPieces[0].Animation.Timer.Paused:=false;
-  fOverlay:=MM.Animations['DeviceOverlay'].SpawnAnimation;
-  fMonster:=MM.Animations['BuiltMons01'].SpawnAnimation;
-  fState:=dsIdle;
+
+  if Assigned(fPieces[0]) then
+    fPieces[0].Anim.Paused := False;
+
+  fOverlay := MM.SpawnAnimation('DeviceOverlay');
+  fMonster := MM.SpawnAnimation('BuiltMons01');
 end;
 
 destructor TDevice.Destroy;
-var i:integer;
+var
+  I: Integer;
 begin
-  fMonster.Free;
-  fOverlay.Free;
-  for i:=0 to 6 do begin
-    if Assigned(fSkeleton[i]) then begin
-      fSkeleton[i].Animation.Free;
-      fSkeleton[i].Free;
-    end;
-    if Assigned(fPieces[i]) then begin
-      fPieces[i].Animation.Free;
-      fPieces[i].Free;
-    end;
+  FreeAndNil(fMonster);
+  FreeAndNil(fOverlay);
+  for I := 0 to 6 do
+  begin
+    FreeAndNil(fSkeleton[I]);
+    FreeAndNil(fPieces[I]);
   end;
   inherited Destroy;
 end;
 
 procedure TDevice.Draw;
-var i:integer;
+var
+  I, RevealH: Integer;
 begin
   case fState of
-    dsIdle: begin
-      for i:=0 to fNextPiece-1 do fSkeleton[i].Draw;
-      for i:=fNextPiece to 6 do fPieces[i].Draw;
-      for i:=0 to 3 do fOverlay.PutFrame(DEVICEINNERLEFT,DEVICEINNERTOP+i*8);
+    dsIdle:
+      begin
+        for I := 0 to fNextPiece - 1 do
+          if Assigned(fSkeleton[I]) then
+            fSkeleton[I].Draw;
+        for I := fNextPiece to 6 do
+          if Assigned(fPieces[I]) then
+            fPieces[I].Draw;
+        for I := 0 to 3 do
+          fOverlay.Draw(DEVICE_INNER_LEFT, DEVICE_INNER_TOP + I * 8);
+      end;
+    dsAnimating:
+      begin
+        for I := 0 to fNextPiece - 1 do
+          if Assigned(fSkeleton[I]) then
+            fSkeleton[I].Draw;
+        RevealH := Trunc(32.0 * fPhase * 0.5);
+        Engine.DrawBar(DEVICE_INNER_LEFT, DEVICE_INNER_TOP, 16, RevealH, MakeColor($19, $1A, $1C, 255));
+        fMonster.DrawPart(DEVICE_INNER_LEFT, DEVICE_INNER_TOP, 0, 0, 16, RevealH);
+        for I := 0 to 3 do
+          fOverlay.Draw(DEVICE_INNER_LEFT, DEVICE_INNER_TOP + I * 8);
+      end;
+    dsLightFading:
+      begin
+        fMonster.Draw(DEVICE_INNER_LEFT, DEVICE_INNER_TOP);
+        for I := 0 to 3 do
+          fOverlay.Draw(DEVICE_INNER_LEFT, DEVICE_INNER_TOP + I * 8);
+        RevealH := Trunc(32.0 * fPhase * 0.5);
+        Engine.DrawBar(DEVICE_INNER_LEFT, DEVICE_INNER_TOP, 16, RevealH, MakeColor($19, $1A, $1C, 255));
+        fMonster.DrawPart(DEVICE_INNER_LEFT, DEVICE_INNER_TOP, 0, 0, 16, RevealH);
+      end;
+    dsFinished:
+      begin
+        fMonster.Draw(DEVICE_INNER_LEFT, DEVICE_INNER_TOP);
+      end;
+  end;
+end;
+
+procedure TDevice.Move(ADeltaTime: Double);
+var
+  I: Integer;
+begin
+  for I := fNextPiece to 6 do
+    if Assigned(fPieces[I]) then
+      fPieces[I].Anim.Animate(ADeltaTime);
+
+  for I := 0 to 6 do
+    if Assigned(fSkeleton[I]) then
+      fSkeleton[I].Move(ADeltaTime);
+
+  if fState = dsAnimating then
+  begin
+    fPhase := fPhase + ADeltaTime;
+    if fPhase > 2.0 then
+    begin
+      fState := dsLightFading;
+      fPhase := 0.0;
     end;
-    dsAnimating: begin
-      for i:=0 to fNextPiece-1 do fSkeleton[i].Draw;
-      bar(DEVICEINNERLEFT,DEVICEINNERTOP,16,trunc((32*fFase*0.5)),$19,$1a,$1c,$ff);
-      fMonster.PutFramePart(DEVICEINNERLEFT,DEVICEINNERTOP,0,0,16,trunc(32*fFase*0.5));
-      for i:=0 to 3 do fOverlay.PutFrame(DEVICEINNERLEFT,DEVICEINNERTOP+i*8);
-    end;
-    dsLightFading: begin
-      fMonster.PutFrame(DEVICEINNERLEFT,DEVICEINNERTOP);
-      for i:=0 to 3 do fOverlay.PutFrame(DEVICEINNERLEFT,DEVICEINNERTOP+i*8);
-      bar(DEVICEINNERLEFT,DEVICEINNERTOP,16,trunc((32*fFase*0.5)),$19,$1a,$1c,$ff);
-      fMonster.PutFramePart(DEVICEINNERLEFT,DEVICEINNERTOP,0,0,16,trunc(32*fFase*0.5));
-    end;
-    dsFinished: begin
-      fMonster.PutFrame(DEVICEINNERLEFT,DEVICEINNERTOP);
+  end
+  else if fState = dsLightFading then
+  begin
+    fPhase := fPhase + ADeltaTime;
+    if fPhase > 2.0 then
+    begin
+      fState := dsFinished;
+      fPhase := 2.0;
     end;
   end;
 end;
 
-procedure TDevice.Move(pTimeUsed:double);
-var i:integer;
+function TDevice.PickupPiece: Boolean;
 begin
-  for i:=fNextPiece to 6 do
-    fPieces[i].Animation.Animate(pTimeUsed);
-  for i:=0 to 6 do
-    fSkeleton[i].Move(pTimeUsed);
-  if fState=dsAnimating then begin
-    fFase:=fFase+pTimeUsed;
-    if fFase>2 then begin
-      fState:=dsLightFading;
-      fFase:=0;
+  if fNextPiece < 7 then
+  begin
+    if Assigned(fSkeleton[fNextPiece]) then
+      fSkeleton[fNextPiece].PickedUp;
+    if Assigned(fPieces[fNextPiece]) then
+    begin
+      fPieces[fNextPiece].Anim.CurrentFrameIndex := 0;
+      fPieces[fNextPiece].Anim.Paused := True;
     end;
-  end else
-  if fState=dsLightFading then begin
-    fFase:=fFase+pTimeUsed;
-    if fFase>2 then begin
-      fState:=dsFinished;
-      fFase:=2;
-    end;
+    Inc(fNextPiece);
+    if (fNextPiece < 7) and Assigned(fPieces[fNextPiece]) then
+      fPieces[fNextPiece].Anim.Paused := False;
   end;
-end;
-
-function TDevice.PickupPiece:boolean;
-begin
-  if fNextPiece<7 then begin
-    fSkeleton[fNextPiece].PickedUp;
-    fPieces[fNextPiece].Animation.Timer.CurrentFrameIndex:=0;
-    fPieces[fNextPiece].Animation.Timer.Paused:=true;
-    inc(fNextPiece);
-    if fNextPiece<7 then
-      fPieces[fNextPiece].Animation.Timer.Paused:=false;
-  end;
-  Result:=(fNextPiece=7);
+  Result := (fNextPiece = 7);
 end;
 
 procedure TDevice.StartAnimateMonster;
 begin
-  fState:=dsAnimating;
-  fFase:=0;
+  fState := dsAnimating;
+  fPhase := 0.0;
 end;
 
-{$endregion}
-
 end.
-

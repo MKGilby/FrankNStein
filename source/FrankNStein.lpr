@@ -5,40 +5,43 @@
 
 program FrankNStein;
 
+{$mode delphi}{$H+}
 {$ifndef DEBUG}{$apptype GUI}{$endif}
 
 uses
-  // For Format tool
   SysUtils,
-  // For ProgramVersion
   FileInfo,
-  winpeimagereader,
-  // For reading PNG files in TARGBImage
-  ARGBImagePNGReaderUnit,
-  // The game itself.
+  {$IFDEF WINDOWS}winpeimagereader,{$ENDIF}
+  {$IFDEF LINUX}elfreader,{$ENDIF}
   FNSMain;
 
 const
-  BDATE={$i %DATE%};
+  BDATE = {$i %DATE%};
+  BETA = true;
 
-function GetVersionString:string;
+function GetVersionString: string;
 var
-  PV:TProgramVersion;
+  PV: TProgramVersion;s:string;
 begin
-  GetProgramVersion(PV);
-  if PV.Revision=0 then
-    Result:=Format('%d.%d build %d',[PV.Major,PV.Minor,PV.Build])
+  if GetProgramVersion(PV) then
+  begin
+    if BETA then s:='beta ' else s:='';
+    if PV.Revision = 0 then
+      Result := Format('%d.%d %sbuild %d', [PV.Major, PV.Minor, s, PV.Build])
+    else
+      Result := Format('%d.%d.%d %sbuild %d', [PV.Major, PV.Minor, PV.Revision, s, PV.Build]);
+  end
   else
-    Result:=Format('%d.%d.%d build %d',[PV.Major,PV.Minor,PV.Revision,PV.Build]);
+    Result := '2.0 dev';
 end;
 
 {$R *.res}
 
 begin
-  with TMain.Create(GetVersionString,BDATE) do try
-    Run;
-  finally
-    Free;
-  end;
+  with TMain.Create(GetVersionString, BDATE) do
+    try
+      Run
+    finally
+      Free;
+    end;
 end.
-

@@ -9,271 +9,359 @@ unit FNSProf;
 
 interface
 
-uses SysUtils, Animation2Unit, TileMapUnit, FNSDevice, FNSSpring, FNSMeter;
+uses
+  SysUtils, FNSAnimation, FNSJsonMap, FNSDevice, FNSSpring, FNSMeter;
 
 type
-
-  TPlayerMoveRes=(pmrNone,pmrPickedUpLastPiece,pmrBesideLever);
+  TPlayerMoveRes = (pmrNone, pmrPickedUpLastPiece, pmrBesideLever);
+  TProfState = (
+    psIdle,
+    psFalling,
+    psJumping,
+    psSliding,
+    psSlidingDown,
+    psShockingOriginal,
+    psShockingRebooted,
+    psShockedRegenerating
+  );
 
   { TProf }
 
-  TProf=class
-    constructor Create(iMap:TTileMap;iDevice:TDevice;iMeter:TMeter;iSprings:TSprings);
-    destructor Destroy; override;
-    procedure Draw;
-    function Move(pElapsedTime:double):TPlayerMoveRes;  // elapsed time in secs
+  TProf = class
   private
-    fX,fY:double;
-    fDirX:integer;
-    fRemainingDistance:double;
-    fRemainingTime:double;
-    fAnimLeft,fAnimRight,fSlideLeft,fSlideRight,fSlideDown,
-    fShockingLeft,fShockingRight:TAnimation;
-    fMap:TTileMap;
-    fState:(psIdle,psFalling,psJumping,psSliding,psSlidingDown,psShockingOriginal,
-      psShockingRebooted,psShockedRegenerating);
-    fDevice:TDevice;
-    fMeter:TMeter;
-    fSprings:TSprings;
-    fTempSpring:TSpring;
+    fX: Double;
+    fY: Double;
+    fDirX: Integer;
+    fRemainingDistance: Double;
+    fRemainingTime: Double;
+    fAnimLeft: TAnimation;
+    fAnimRight: TAnimation;
+    fSlideLeft: TAnimation;
+    fSlideRight: TAnimation;
+    fSlideDown: TAnimation;
+    fShockingLeft: TAnimation;
+    fShockingRight: TAnimation;
+    fMap: TTileMap;      // non-owning
+    fState: TProfState;
+    fDevice: TDevice;    // non-owning
+    fMeter: TMeter;      // non-owning
+    fSprings: TSprings;  // non-owning
+    fTempSpring: TSpring;
+  public
+    constructor Create(AMap: TTileMap; ADevice: TDevice; AMeter: TMeter; ASprings: TSprings);
+    destructor Destroy; override;
+
+    procedure Draw;
+    function Move(AElapsedTime: Double): TPlayerMoveRes;
   end;
 
 implementation
 
-uses FNSShared, mk_sdl2, sdl2, logger;
+uses
+  FNSShared;
 
 const
-  SPEEDX=32;  // pixels / sec
-  SPEEDY=64;  // pixels / sec
-  MUDSPEEDFACTOR=0.5;
-  JUMPHEIGHT=32;        // pixels
-  ICESLIDEDISTANCE=8;   // pixels
-  POLESLIDEDISTANCE=8;  // pixels
-  SHOCKINGTIME=2;       // secs
-  SHOCKRECOVERTIME=2;   // secs
-  SHOCKTIMEREFILL=60;   // secs
-
+  SPEED_X = 32.0;          // pixels / sec
+  SPEED_Y = 64.0;          // pixels / sec
+  MUD_SPEED_FACTOR = 0.5;
+  JUMP_HEIGHT = 32.0;      // pixels
+  ICE_SLIDE_DISTANCE = 8.0;  // pixels
+  POLE_SLIDE_DISTANCE = 8.0; // pixels
+  SHOCKING_TIME = 2.0;       // secs
+  SHOCK_RECOVER_TIME = 2.0;  // secs
+  SHOCK_TIME_REFILL = 60.0;  // secs
 
 { TProf }
 
-constructor TProf.Create(iMap:TTileMap; iDevice:TDevice; iMeter:TMeter;
-  iSprings:TSprings);
+constructor TProf.Create(AMap: TTileMap; ADevice: TDevice; AMeter: TMeter; ASprings: TSprings);
 begin
-  fAnimLeft:=MM.Animations.ItemByName['ProfLeft'].SpawnAnimation;
-  fAnimRight:=MM.Animations.ItemByName['ProfRight'].SpawnAnimation;
-  fSlideLeft:=MM.Animations.ItemByName['ProfSlideLeft'].SpawnAnimation;
-  fSlideRight:=MM.Animations.ItemByName['ProfSlideRight'].SpawnAnimation;
-  fSlideDown:=MM.Animations.ItemByName['ProfSlideDown'].SpawnAnimation;
-  fShockingLeft:=MM.Animations.ItemByName['ShockingLeft'].SpawnAnimation;
-  fShockingRight:=MM.Animations.ItemByName['ShockingRight'].SpawnAnimation;
-  fX:=3*8;
-  fY:=2*8;
-  fDirX:=1;
-  fMap:=iMap;
-  fDevice:=iDevice;
-  fMeter:=iMeter;
-  fSprings:=iSprings;
-  fTempSpring:=nil;
+  inherited Create;
+  fAnimLeft := MM.SpawnAnimation('ProfLeft');
+  fAnimRight := MM.SpawnAnimation('ProfRight');
+  fSlideLeft := MM.SpawnAnimation('ProfSlideLeft');
+  fSlideRight := MM.SpawnAnimation('ProfSlideRight');
+  fSlideDown := MM.SpawnAnimation('ProfSlideDown');
+  fShockingLeft := MM.SpawnAnimation('ShockingLeft');
+  fShockingRight := MM.SpawnAnimation('ShockingRight');
+
+  fX := 3 * 8;
+  fY := 2 * 8;
+  fDirX := 1;
+  fRemainingDistance := 0.0;
+  fRemainingTime := 0.0;
+  fState := psIdle;
+  fMap := AMap;
+  fDevice := ADevice;
+  fMeter := AMeter;
+  fSprings := ASprings;
+  fTempSpring := nil;
 end;
 
 destructor TProf.Destroy;
 begin
-  fShockingRight.Free;
-  fShockingLeft.Free;
-  fSlideDown.Free;
-  fSlideRight.Free;
-  fSlideLeft.Free;
-  fAnimRight.Free;
-  fAnimLeft.Free;
+  FreeAndNil(fShockingRight);
+  FreeAndNil(fShockingLeft);
+  FreeAndNil(fSlideDown);
+  FreeAndNil(fSlideRight);
+  FreeAndNil(fSlideLeft);
+  FreeAndNil(fAnimRight);
+  FreeAndNil(fAnimLeft);
   inherited Destroy;
 end;
 
 procedure TProf.Draw;
-var x,y:integer;
+var
+  X, Y, FrameIdx: Integer;
 begin
-  x:=trunc(fX);
-  y:=trunc(fy);
-  if Assigned(fTempSpring) then inc(y);
+  X := Trunc(fX);
+  Y := Trunc(fY);
+  if Assigned(fTempSpring) then
+    Inc(Y);
+
   case fState of
-    psSliding:begin
-      if fDirX=1 then
-        fSlideRight.PutFrame(x-1,y,(x div 2) mod 8)
-      else
-        fSlideLeft.PutFrame(x-1,y,(x div 2) mod 8);
-    end;
-    psSlidingDown:begin
-      fSlideDown.PutFrame(x-1,y,0);
-    end;
-    psShockingOriginal:begin
-      if fDirX=1 then
-        fShockingRight.PutFrame(x-2,y)
-      else
-        fShockingLeft.PutFrame(x-2,y);
-    end;
-    psShockedRegenerating:begin
-      if fDirX=1 then begin
-        fAnimRight.PutFrame(x-1,y,2);
-        fShockingRight.PutFrame(x-2,y)
-      end else begin
-        fAnimLeft.PutFrame(x-1,y,2);
-        fShockingLeft.PutFrame(x-2,y)
+    psSliding:
+      begin
+        FrameIdx := (X div 2) and 7;
+        if fDirX = 1 then
+          fSlideRight.Draw(X - 1, Y, FrameIdx)
+        else
+          fSlideLeft.Draw(X - 1, Y, FrameIdx);
       end;
-    end
-    else begin
-      if fDirX=1 then
-        fAnimRight.PutFrame(x-1,y,(x div 2+2) mod 8)
+    psSlidingDown:
+      begin
+        fSlideDown.Draw(X - 1, Y, 0);
+      end;
+    psShockingOriginal:
+      begin
+        if fDirX = 1 then
+          fShockingRight.Draw(X - 2, Y)
+        else
+          fShockingLeft.Draw(X - 2, Y);
+      end;
+    psShockedRegenerating:
+      begin
+        if fDirX = 1 then
+        begin
+          fAnimRight.Draw(X - 1, Y, 2);
+          fShockingRight.Draw(X - 2, Y);
+        end
+        else
+        begin
+          fAnimLeft.Draw(X - 1, Y, 2);
+          fShockingLeft.Draw(X - 2, Y);
+        end;
+      end;
+  else
+    begin
+      FrameIdx := ((X div 2) + 2) and 7;
+      if fDirX = 1 then
+        fAnimRight.Draw(X - 1, Y, FrameIdx)
       else
-        fAnimLeft.PutFrame(x-1,y,(x div 2+2) mod 8);
+        fAnimLeft.Draw(X - 1, Y, FrameIdx);
     end;
   end;
 end;
 
-function TProf.Move(pElapsedTime:double):TPlayerMoveRes;
-var x,y,px,py,i:integer;
+function TProf.Move(AElapsedTime: Double): TPlayerMoveRes;
+var
+  X, Y, PX, PY, I: Integer;
+  AlphaVal: Integer;
 begin
-  Result:=pmrNone;
-  x:=trunc(fX);
-  y:=trunc(fy);
-  px:=x div 8;
-  py:=y div 8;
+  Result := pmrNone;
+  X := Trunc(fX);
+  Y := Trunc(fY);
+  PX := X div 8;
+  PY := Y div 8;
+
   case fState of
-    psIdle:begin
-      if (keys[SDL_SCANCODE_RIGHT] or controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT])
-         and ((x mod 8>0)
-         or (((x mod 8)=0) and (fMap.Tiles[px+1,py]=TILE_EMPTY) and (fMap.Tiles[px+1,py+1]=TILE_EMPTY))) then begin
-        if ((x mod 8>=4) and (fMap.Tiles[px+1,py+2]=TILE_MUD)) or
-           ((x mod 8<4) and (fMap.Tiles[px,py+2]=TILE_MUD)) then
-          fX+=SPEEDX*pElapsedTime*MUDSPEEDFACTOR
-        else
-          fX+=SPEEDX*pElapsedTime;
-        fDirX:=1;
-      end;
-      if (keys[SDL_SCANCODE_LEFT] or controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_LEFT])
-         and ((x mod 8>0)
-         or (((x mod 8)=0) and (fMap.Tiles[px-1,py]=TILE_EMPTY) and (fMap.Tiles[px-1,py+1]=TILE_EMPTY))) then begin
-        if ((x mod 8>=4) and (fMap.Tiles[px+1,py+2]=TILE_MUD)) or
-           ((x mod 8<4) and (fMap.Tiles[px,py+2]=TILE_MUD)) then
-          fX-=SPEEDX*pElapsedTime*MUDSPEEDFACTOR
-        else
-          fX-=SPEEDX*pElapsedTime;
-        fDirX:=-1;
-      end;
-      if (x mod 8=0) then begin
-        if (fMap.Tiles[px,py+2]=TILE_EMPTY) then fState:=psFalling
-        else if fMap.Tiles[px,py+2]=TILE_PIECE+fDevice.NextPiece then begin
-          fMap.Tiles[px,py+2]:=TILE_WALL;
-          if fDevice.PickupPiece then Result:=pmrPickedUpLastPiece;
-        end
-        else if fMap.Tiles[px,py+2]=TILE_SPRING then begin
-          fTempSpring:=fSprings.SpringAt(pX,pY+2);
-          fTempSpring.PushedDown:=true;
-          if (keys[SDL_SCANCODE_SPACE] or controllerbuttons[SDL_CONTROLLER_BUTTON_A]) then begin
-            fState:=psJumping;
-            fRemainingDistance:=JUMPHEIGHT;
-            fTempSpring.Kick;
-            fTempSpring:=nil;
+    psIdle:
+      begin
+        if Engine.IsRightDown and
+           ((X mod 8 > 0) or
+            (((X mod 8) = 0) and (fMap[PX + 1, PY] = TILE_EMPTY) and (fMap[PX + 1, PY + 1] = TILE_EMPTY))) then
+        begin
+          if ((X mod 8 >= 4) and (fMap[PX + 1, PY + 2] = TILE_MUD)) or
+             ((X mod 8 < 4) and (fMap[PX, PY + 2] = TILE_MUD)) then
+            fX := fX + SPEED_X * AElapsedTime * MUD_SPEED_FACTOR
+          else
+            fX := fX + SPEED_X * AElapsedTime;
+          fDirX := 1;
+        end;
+
+        if Engine.IsLeftDown and
+           ((X mod 8 > 0) or
+            (((X mod 8) = 0) and (fMap[PX - 1, PY] = TILE_EMPTY) and (fMap[PX - 1, PY + 1] = TILE_EMPTY))) then
+        begin
+          if ((X mod 8 >= 4) and (fMap[PX + 1, PY + 2] = TILE_MUD)) or
+             ((X mod 8 < 4) and (fMap[PX, PY + 2] = TILE_MUD)) then
+            fX := fX - SPEED_X * AElapsedTime * MUD_SPEED_FACTOR
+          else
+            fX := fX - SPEED_X * AElapsedTime;
+          fDirX := -1;
+        end;
+
+        if (X mod 8) = 0 then
+        begin
+          if fMap[PX, PY + 2] = TILE_EMPTY then
+            fState := psFalling
+          else if fMap[PX, PY + 2] = TILE_PIECE + fDevice.NextPiece then
+          begin
+            fMap[PX, PY + 2] := TILE_WALL;
+            if fDevice.PickupPiece then
+              Result := pmrPickedUpLastPiece;
+          end
+          else if fMap[PX, PY + 2] = TILE_SPRING then
+          begin
+            fTempSpring := fSprings.SpringAt(PX, PY + 2);
+            fTempSpring.PushedDown := True;
+            if Engine.IsActionDown then
+            begin
+              fState := psJumping;
+              fRemainingDistance := JUMP_HEIGHT;
+              fTempSpring.Kick;
+              fTempSpring := nil;
+            end;
+          end
+          else if fMap[PX, PY + 2] = TILE_ICE then
+          begin
+            fState := psSliding;
+            fRemainingDistance := ICE_SLIDE_DISTANCE;
+          end
+          else if fMap[PX, PY + 2] = TILE_ZAPPER then
+          begin
+            fState := psShockingOriginal;
+            fRemainingTime := SHOCKING_TIME;
+          end
+          else if (fMap[PX, PY + 2] = TILE_POLE) and Engine.IsActionDown then
+          begin
+            fState := psSlidingDown;
+            I := 1;
+            while fMap[PX, PY + 2 + I] = TILE_POLE do
+              Inc(I);
+            fRemainingDistance := POLE_SLIDE_DISTANCE * I;
+          end
+          else if fMap[PX + 1, PY + 1] = TILE_LEVER then
+          begin
+            Result := pmrBesideLever;
           end;
         end
-        else if fMap.Tiles[px,py+2]=TILE_ICE then begin
-          fState:=psSliding;
-          fRemainingDistance:=ICESLIDEDISTANCE;
-        end
-        else if fMap.Tiles[px,py+2]=TILE_ZAPPER then begin
-          fState:=psShockingOriginal;
-          fRemainingTime:=SHOCKINGTIME;
-        end
-        else if (fMap.Tiles[px,py+2]=TILE_POLE) and (keys[SDL_SCANCODE_SPACE] or controllerbuttons[SDL_CONTROLLER_BUTTON_A]) then begin
-          fState:=psSlidingDown;
-          i:=1;
-          while (fMap.Tiles[px,py+2+i]=TILE_POLE) do inc(i);
-          fRemainingDistance:=POLESLIDEDISTANCE*i;
-        end else if (fMap.Tiles[px+1,py+1]=TILE_LEVER) then begin
-          Result:=pmrBesideLever;
-        end;
-      end else begin
-        if Assigned(fTempSpring) then begin
-          fTempSpring.PushedDown:=false;
-          fTempSpring:=nil;
+        else
+        begin
+          if Assigned(fTempSpring) then
+          begin
+            fTempSpring.PushedDown := False;
+            fTempSpring := nil;
+          end;
         end;
       end;
-    end;
-    psFalling:begin
-      if (y mod 8<>0) then begin
-        fY+=SPEEDY*pElapsedTime;
-      end else begin
-        if fMap.Tiles[pX,pY+2]<>TILE_EMPTY then
-          fState:=psIdle
+
+    psFalling:
+      begin
+        if (Y mod 8) <> 0 then
+          fY := fY + SPEED_Y * AElapsedTime
         else
-          fY+=SPEEDY*pElapsedTime;
+        begin
+          if fMap[PX, PY + 2] <> TILE_EMPTY then
+            fState := psIdle
+          else
+            fY := fY + SPEED_Y * AElapsedTime;
+        end;
       end;
-    end;
-    psJumping:begin
-      if (SPEEDY*pElapsedTime)<=fRemainingDistance then begin
-        fY-=SPEEDY*pElapsedTime;
-        fRemainingDistance-=SPEEDY*pElapsedTime;
-      end else begin
-        fY-=fRemainingDistance;
-        fState:=psIdle;
-      end;
-    end;
-    psSliding:begin
-      if (SPEEDX*pElapsedTime)<=fRemainingDistance then begin
-        fX+=SPEEDX*pElapsedTime*fDirX;
-        fRemainingDistance-=SPEEDX*pElapsedTime;
-      end else begin
-        fX+=fRemainingDistance*fDirX;
-        x:=trunc(fX);
-        px:=x div 8;
-        if (x mod 8=0) and (fMap.Tiles[px,py+2]=TILE_ICE) then begin
-          fState:=psSliding;
-          fRemainingDistance:=ICESLIDEDISTANCE;
-        end else fState:=psIdle;
-      end;
-    end;
-    psSlidingDown:begin
-      if (SPEEDY*pElapsedTime)<=fRemainingDistance then begin
-        fY+=SPEEDY*pElapsedTime;
-        fRemainingDistance-=SPEEDY*pElapsedTime;
-      end else begin
-        fY:=round(fy+fRemainingDistance);
-        if fMap.Tiles[pX,pY+2]<>TILE_EMPTY then
-          fState:=psIdle
+
+    psJumping:
+      begin
+        if (SPEED_Y * AElapsedTime) <= fRemainingDistance then
+        begin
+          fY := fY - SPEED_Y * AElapsedTime;
+          fRemainingDistance := fRemainingDistance - SPEED_Y * AElapsedTime;
+        end
         else
-          fState:=psFalling;
+        begin
+          fY := fY - fRemainingDistance;
+          fState := psIdle;
+        end;
       end;
-    end;
-    psShockingOriginal:begin
-      fShockingLeft.Animate(pElapsedTime);
-      fShockingRight.Animate(pElapsedTime);
-      if pElapsedTime<fRemainingTime then begin
-        fMeter.Refill(SHOCKTIMEREFILL/SHOCKINGTIME*pElapsedTime);
-        fRemainingTime:=fRemainingTime-pElapsedTime;
-      end else begin
-        fMeter.Refill(SHOCKTIMEREFILL/SHOCKINGTIME*fRemainingTime);
-        fRemainingTime:=SHOCKRECOVERTIME;
-        fState:=psShockedRegenerating;
-        fMap.Tiles[px,py+2]:=TILE_WALL;
-        fShockingLeft.Timer.CurrentFrameIndex:=0;
-        SDL_SetTextureAlphaMod(fShockingLeft.Texture.Texture,255);
-        fShockingRight.Timer.CurrentFrameIndex:=0;
-        SDL_SetTextureAlphaMod(fShockingRight.Texture.Texture,255);
+
+    psSliding:
+      begin
+        if (SPEED_X * AElapsedTime) <= fRemainingDistance then
+        begin
+          fX := fX + SPEED_X * AElapsedTime * fDirX;
+          fRemainingDistance := fRemainingDistance - SPEED_X * AElapsedTime;
+        end
+        else
+        begin
+          fX := fX + fRemainingDistance * fDirX;
+          X := Trunc(fX);
+          PX := X div 8;
+          if ((X mod 8) = 0) and (fMap[PX, PY + 2] = TILE_ICE) then
+          begin
+            fState := psSliding;
+            fRemainingDistance := ICE_SLIDE_DISTANCE;
+          end
+          else
+            fState := psIdle;
+        end;
       end;
-    end;
-    psShockedRegenerating:begin
-      i:=trunc(255*fRemainingTime/SHOCKRECOVERTIME);
-      SDL_SetTextureAlphaMod(fShockingLeft.Texture.Texture,i);
-      SDL_SetTextureAlphaMod(fShockingRight.Texture.Texture,i);
-      if pElapsedTime<fRemainingTime then begin
-        fRemainingTime:=fRemainingTime-pElapsedTime;
-      end else begin
-        fRemainingTime:=0;
-        fState:=psIdle;
-        SDL_SetTextureAlphaMod(fShockingLeft.Texture.Texture,255);
-        SDL_SetTextureAlphaMod(fShockingRight.Texture.Texture,255);
+
+    psSlidingDown:
+      begin
+        if (SPEED_Y * AElapsedTime) <= fRemainingDistance then
+        begin
+          fY := fY + SPEED_Y * AElapsedTime;
+          fRemainingDistance := fRemainingDistance - SPEED_Y * AElapsedTime;
+        end
+        else
+        begin
+          fY := Round(fY + fRemainingDistance);
+          if fMap[PX, PY + 2] <> TILE_EMPTY then
+            fState := psIdle
+          else
+            fState := psFalling;
+        end;
       end;
-    end;
+
+    psShockingOriginal:
+      begin
+        fShockingLeft.Animate(AElapsedTime);
+        fShockingRight.Animate(AElapsedTime);
+        if AElapsedTime < fRemainingTime then
+        begin
+          fMeter.Refill(SHOCK_TIME_REFILL / SHOCKING_TIME * AElapsedTime);
+          fRemainingTime := fRemainingTime - AElapsedTime;
+        end
+        else
+        begin
+          fMeter.Refill(SHOCK_TIME_REFILL / SHOCKING_TIME * fRemainingTime);
+          fRemainingTime := SHOCK_RECOVER_TIME;
+          fState := psShockedRegenerating;
+          fMap[PX, PY + 2] := TILE_WALL;
+          fShockingLeft.CurrentFrameIndex := 0;
+          fShockingLeft.Alpha := 255;
+          fShockingRight.CurrentFrameIndex := 0;
+          fShockingRight.Alpha := 255;
+        end;
+      end;
+
+    psShockedRegenerating:
+      begin
+        AlphaVal := Trunc(255.0 * fRemainingTime / SHOCK_RECOVER_TIME);
+        if AlphaVal < 0 then AlphaVal := 0;
+        if AlphaVal > 255 then AlphaVal := 255;
+        fShockingLeft.Alpha := Byte(AlphaVal);
+        fShockingRight.Alpha := Byte(AlphaVal);
+
+        if AElapsedTime < fRemainingTime then
+          fRemainingTime := fRemainingTime - AElapsedTime
+        else
+        begin
+          fRemainingTime := 0.0;
+          fState := psIdle;
+          fShockingLeft.Alpha := 255;
+          fShockingRight.Alpha := 255;
+        end;
+      end;
   end;
 end;
 
 end.
-

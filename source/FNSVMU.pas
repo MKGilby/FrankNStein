@@ -5,632 +5,645 @@
 
 unit FNSVMU;
 
-{$mode Delphi}{$H+}
+{$mode delphi}{$H+}
 
 interface
 
-uses Classes, SysUtils, BASS;
+uses
+  SysUtils, Classes;
 
 const
-  VMUFILENAME:string='FrankNStein.vmu';
-  LEVELPACKNAME:string='<internal>';
-  MAXSLOTS=3;
+  VMU_FILENAME = 'FrankNStein.vmu';
+  MAX_SLOTS = 3;
 
 type
-
   { TConfiguration }
 
-  TConfiguration=class
-    constructor Create;
-    constructor CreateFromStream(pSource:TStream);
-    procedure SaveToStream(pTarget:TStream);
+  TConfiguration = class
   private
-    fSoundVolume,
-    fMusicVolume:float;
-    fScalingQuality:integer;
-    fLastUsedSlot:integer;
-    procedure LoadFromStream_V1(pSource:TStream);
-    procedure fSetSoundVolume(value:float);
-    procedure fSetMusicVolume(value:float);
-    procedure fSetScalingQuality(value:integer);
-    procedure fSetLastUsedSlot(value:integer);
+    fSoundVolume: Single;
+    fMusicVolume: Single;
+    fScalingQuality: Integer;
+    fLastUsedSlot: Integer;
+    procedure SetSoundVolume(AValue: Single);
+    procedure SetMusicVolume(AValue: Single);
+    procedure SetScalingQuality(AValue: Integer);
+    procedure SetLastUsedSlot(AValue: Integer);
   public
-    FullScreen:boolean;
-    property SoundVolume:float read fSoundVolume write fSetSoundVolume;
-    property MusicVolume:float read fMusicVolume write fSetMusicVolume;
-    property ScalingQuality:integer read fScalingQuality write fSetScalingQuality;
-    property LastUsedSlot:integer read fLastUsedSlot write fSetLastUsedSlot;
+    FullScreen: Boolean;
+
+    constructor Create;
+
+    property SoundVolume: Single read fSoundVolume write SetSoundVolume;
+    property MusicVolume: Single read fMusicVolume write SetMusicVolume;
+    property ScalingQuality: Integer read fScalingQuality write SetScalingQuality;
+    property LastUsedSlot: Integer read fLastUsedSlot write SetLastUsedSlot;
   end;
 
-  { TSlot }
+  { TSaveSlot }
 
-  TSlot=class
-    constructor Create;
-    constructor CreateFromStream(pSource:TStream);
-    procedure SaveToStream(pTarget:TStream);
-    procedure UpdateLastUsed;
+  TSaveSlot = class
   private
-    fLastUsed:TDateTime;
-    fLastPlayedMap:integer;
-    fMapCompleted:array of boolean;
-    procedure LoadFromStream_V1(pSource:TStream);
-    function fGetMapCompleted(index:integer):boolean;
-    function fGetMapCount:integer;
-    procedure fSetMapCount(value:integer);
-    function fGetCompletedMapCount:integer;
-    procedure fSetLastPlayedMap(value:integer);
+    fLastUsed: TDateTime;
+    fLastPlayedMap: Integer;
+    fMapCompleted: array of Boolean;
+    function GetMapCompleted(AIndex: Integer): Boolean;
+    procedure SetMapCompleted(AIndex: Integer; AValue: Boolean);
+    function GetMapCount: Integer;
+    procedure SetMapCount(AValue: Integer);
+    function GetCompletedMapCount: Integer;
+    procedure SetLastPlayedMap(AValue: Integer);
   public
-    IsUsed:boolean;
-    property LastUsed:TDateTime read fLastUsed;
-    property LastPlayedMap:integer read fLastPlayedMap write fSetLastPlayedMap;
-    property MapCompleted[index:integer]:boolean read fGetMapCompleted;
-    property MapCount:integer read fGetMapCount write fSetMapCount;
-    property CompletedMapCount:integer read fGetCompletedMapCount;
+    IsUsed: Boolean;
+
+    constructor Create;
+    procedure Clear;
+    procedure UpdateLastUsed;
+
+    property LastUsed: TDateTime read fLastUsed write fLastUsed;
+    property LastPlayedMap: Integer read fLastPlayedMap write SetLastPlayedMap;
+    property MapCompleted[AIndex: Integer]: Boolean read GetMapCompleted write SetMapCompleted;
+    property MapCount: Integer read GetMapCount write SetMapCount;
+    property CompletedMapCount: Integer read GetCompletedMapCount;
   end;
 
   { TVMU }
 
-  TVMU=class
-    constructor Create;
+  TVMU = class
+  private
+    fFilePath: string;
+    fConfig: TConfiguration;
+    fSlots: array[0..MAX_SLOTS - 1] of TSaveSlot;
+    function GetSlot(AIndex: Integer): TSaveSlot;
+    procedure SetMapCount(AValue: Integer);
+    function SerializeToJSON: UTF8String;
+    procedure DeserializeFromJSON(const AJsonText: UTF8String);
+    procedure ResetDefaults;
+  public
+    constructor Create(const AFilePath: string = '');
     destructor Destroy; override;
 
-    procedure LoadFromFile(pFilename:string);
-    procedure LoadFromStream(pSource:TStream);
-    procedure SaveToFile(pFilename:string);
-    procedure SaveToStream(pTarget:TStream);
+    procedure Save;
+    function Load: Boolean;
 
-{    procedure SetSlotUsed(pSlot:integer);
-    function IsSlotUsed(pSlot:integer):boolean;}
-{    function IsMapCompleted(pSlot,pMapNo:integer):boolean;
-    procedure SetMapState(pSlot,pMapNo:integer;pCompleted:boolean);
-    procedure ClearSlot(pSlot:integer);
-    function GetCompletedMapCount(pSlot:integer):integer;
-    procedure CompleteAllMaps(pSlot:integer);
-    procedure UpdateSlotTimestamp(pSlot:integer);
-    function GetSlotLastUseDate(pSlot:integer):string;
-    function GetSlotLastUseTime(pSlot:integer):string;}
-  private
-    fConfig:TConfiguration;
-    fSlots:array[0..MAXSLOTS-1] of TSlot;
-//    fMapCount:integer;
-//    fLevelPackID:integer;
-    procedure fSetMapCount(value:integer);
-
-    procedure LoadFromStream_V1(pSource:TStream);
-    function fGetSlot(index:integer):TSlot;
-  public
-    property Config:TConfiguration read fConfig;
-    property Slots[index:integer]:TSlot read fGetSlot;
-    property MapCount:integer write fSetMapCount;
+    property Config: TConfiguration read fConfig;
+    property Slots[AIndex: Integer]: TSaveSlot read GetSlot;
+    property MapCount: Integer write SetMapCount;
+    property FilePath: string read fFilePath;
   end;
 
 implementation
 
 uses
-  Logger;
+  fpjson, jsonparser, ZStream, BlowFish, sha1, FNSLog;
 
 const
-  VMUMARKER='VMU';
-  FULLSCREENMASK=$01;
-  FULLSCREENSHIFT=0;
-  SCALINGQUALITYMASK=$06;
-  SCALINGQUALITYSHIFT=1;
-  LASTUSEDSLOTMASK=$18;
-  LASTUSEDSLOTSHIFT=3;
-  VMUSTREAMCURRENTVERSION=1;
-  CONFIGSTREAMCURRENTVERSION=1;
-  SLOTSTREAMCURRENTVERSION=1;
-  MAPCOMPLETEDMASK=$45;
-  MAPCOMPLETEDINVERSEMASK=$FF xor MAPCOMPLETEDMASK;
+  SAVE_MAGIC: array[0..3] of AnsiChar = ('F', 'N', 'S', 'S');
+  SAVE_FORMAT_VERSION: Byte = 1;
+  SALT_SIZE = 16;
+  // Application-specific key material (combined with per-save random salt)
+  KEY_SECRET = 'FNS#Refurbished!2025-Raylib-VMU-Key#v1';
+  MAC_SECRET = 'FNS#Refurbished!2025-Integrity-MAC#v1';
+
+type
+  TSaltBytes = array[0..SALT_SIZE - 1] of Byte;
+
+function DeriveBlowfishKey(const ASalt: TSaltBytes): TSHA1Digest;
+var
+  Ctx: TSHA1Context;
+  SecretAnsi: AnsiString;
+begin
+  SecretAnsi := KEY_SECRET;
+  SHA1Init(Ctx);
+  SHA1Update(Ctx, SecretAnsi[1], Length(SecretAnsi));
+  SHA1Update(Ctx, ASalt[0], SizeOf(ASalt));
+  SHA1Final(Ctx, Result);
+end;
+
+function ComputeSaveMAC(const AVersion: Byte; const ASalt: TSaltBytes;
+  ACipherBuf: Pointer; ACipherLen: SizeInt): TSHA1Digest;
+var
+  Ctx: TSHA1Context;
+  SecretAnsi: AnsiString;
+begin
+  SecretAnsi := MAC_SECRET;
+  SHA1Init(Ctx);
+  SHA1Update(Ctx, SecretAnsi[1], Length(SecretAnsi));
+  SHA1Update(Ctx, SAVE_MAGIC[0], SizeOf(SAVE_MAGIC));
+  SHA1Update(Ctx, AVersion, SizeOf(AVersion));
+  SHA1Update(Ctx, ASalt[0], SizeOf(ASalt));
+  if (ACipherBuf <> nil) and (ACipherLen > 0) then
+    SHA1Update(Ctx, ACipherBuf^, ACipherLen);
+  SHA1Final(Ctx, Result);
+end;
+
+procedure GenerateRandomSalt(out ASalt: TSaltBytes);
+var
+  I: Integer;
+  Seed: QWord;
+begin
+  {$PUSH}{$Q-}{$R-}
+  Seed := QWord(GetTickCount64) xor QWord(Round(Now * 86400000.0));
+  for I := 0 to SALT_SIZE - 1 do
+  begin
+    Seed := Seed * QWord(6364136223846793005) + QWord(1442695040888963407);
+    ASalt[I] := Byte((Seed shr 33) xor QWord(Random(256)));
+  end;
+  {$POP}
+end;
 
 { TConfiguration }
-{$region /fold}
 
 constructor TConfiguration.Create;
 begin
-  SoundVolume:=0.5;
-  MusicVolume:=0.5;
-  FullScreen:=false;
-  ScalingQuality:=0;
-  LastUsedSlot:=0;
+  inherited Create;
+  fSoundVolume := 0.5;
+  fMusicVolume := 0.5;
+  FullScreen := False;
+  fScalingQuality := 0;
+  fLastUsedSlot := 0;
 end;
 
-constructor TConfiguration.CreateFromStream(pSource:TStream);
-var b:byte=0;
+procedure TConfiguration.SetSoundVolume(AValue: Single);
 begin
-  pSource.Read(b,1);
-  case b of
-    1:LoadFromStream_V1(pSource);
-    else raise Exception.Create(Format('Invalid configuration block version! (%d)',[b]));
-  end;
+  if (AValue >= 0.0) and (AValue <= 1.0) then
+    fSoundVolume := AValue;
 end;
 
-procedure TConfiguration.SaveToStream(pTarget:TStream);
-var b:byte=0;
+procedure TConfiguration.SetMusicVolume(AValue: Single);
 begin
-  b:=CONFIGSTREAMCURRENTVERSION;
-  pTarget.Write(b,1);
-  pTarget.Write(fSoundVolume,SizeOf(float));
-  pTarget.Write(fMusicVolume,SizeOf(float));
-  if FullScreen then b:=1 else b:=0;
-  b:=b shl FULLSCREENSHIFT or
-     (fScalingQuality shl SCALINGQUALITYSHIFT) or
-     (fLastUsedSlot shl LASTUSEDSLOTSHIFT);
-  pTarget.Write(b,1);
-  b:=0;
-  pTarget.Write(b,1);
-  pTarget.Write(b,1);
+  if (AValue >= 0.0) and (AValue <= 1.0) then
+    fMusicVolume := AValue;
 end;
 
-procedure TConfiguration.LoadFromStream_V1(pSource:TStream);
-var b:byte=0;
-// <sound_volume(f)><music_volume(f)><flags(b)><unused(w)>
+procedure TConfiguration.SetScalingQuality(AValue: Integer);
 begin
-  pSource.Read(fSoundVolume,sizeof(float));
-  pSource.Read(fMusicVolume,sizeof(float));
-  pSource.Read(b,1);
-  FullScreen:=((b and FULLSCREENMASK) shr FULLSCREENSHIFT)<>0;
-  ScalingQuality:=(b and SCALINGQUALITYMASK) shr SCALINGQUALITYSHIFT;
-  LastUsedSlot:=(b and LASTUSEDSLOTMASK) shr LASTUSEDSLOTSHIFT;
-  pSource.Seek(2,soFromCurrent);  // Skip unused word
-end;
-
-procedure TConfiguration.fSetSoundVolume(value:float);
-begin
-  if (value<>fSoundVolume) and (value>=0) and (value<=1) then
-    fSoundVolume:=value;
-end;
-
-procedure TConfiguration.fSetMusicVolume(value:float);
-begin
-  if (value<>fMusicVolume) and (value>=0) and (value<=1) then
-    fMusicVolume:=value;
-end;
-
-procedure TConfiguration.fSetScalingQuality(value:integer);
-begin
-  if (value<>fScalingQuality) and (fScalingQuality>=0) and (fScalingQuality<4) then
-    fScalingQuality:=value
+  if (AValue >= 0) and (AValue < 4) then
+    fScalingQuality := AValue
   else
-    fScalingQuality:=0;
+    fScalingQuality := 0;
 end;
 
-procedure TConfiguration.fSetLastUsedSlot(value:integer);
+procedure TConfiguration.SetLastUsedSlot(AValue: Integer);
 begin
-  if (value<>fLastUsedSlot) and (fLastUsedSlot>=0) and (fScalingQuality<MAXSLOTS) then
-    fLastUsedSlot:=value
+  if (AValue >= 0) and (AValue < MAX_SLOTS) then
+    fLastUsedSlot := AValue
   else
-    fLastUsedSlot:=0;
+    fLastUsedSlot := 0;
 end;
 
-{$endregion}
+{ TSaveSlot }
 
-{ TSlot }
-{$region /fold}
-
-constructor TSlot.Create;
-begin
-  IsUsed:=false;
-  fLastUsed:=now;
-  SetLength(fMapCompleted,0);
-end;
-
-constructor TSlot.CreateFromStream(pSource:TStream);
-var b:byte=0;
-begin
-  pSource.Read(b,1);
-  case b of
-    1:LoadFromStream_V1(pSource);
-    else raise Exception.Create(Format('Invalid slot block version! (%d)',[b]));
-  end;
-end;
-
-procedure TSlot.SaveToStream(pTarget:TStream);
-var b,b2:byte;i:integer;
-begin
-  b:=SLOTSTREAMCURRENTVERSION;
-  pTarget.Write(b,1);
-  if IsUsed then begin
-    b:=1;
-    pTarget.Write(b,1);
-    pTarget.Write(fLastUsed,SizeOf(TDateTime));
-    pTarget.Write(fLastPlayedMap,1);
-    b:=length(fMapCompleted);
-    pTarget.Write(b,1);
-    if b>0 then begin
-      for i:=0 to length(fMapCompleted)-1 do begin
-        if fMapCompleted[i] then
-          b2:=random(256) or MAPCOMPLETEDMASK
-        else
-          b2:=random(256) and MAPCOMPLETEDINVERSEMASK;
-        pTarget.Write(b2,1);
-      end;
-    end;
-  end else begin
-    b:=0;
-    pTarget.Write(b,1);
-  end;
-end;
-
-procedure TSlot.UpdateLastUsed;
-begin
-  fLastUsed:=now;
-end;
-
-procedure TSlot.LoadFromStream_V1(pSource:TStream);
-//<state(b)><last_save_time(dt)><last_played_map(b)><map_count><map_completion_data(r)>
-var
-  b:byte=0;
-  b2:byte=0;
-  i:integer;
-begin
-  pSource.Read(b,1);
-  IsUsed:=b<>0;
-  if IsUsed then begin
-    pSource.Read(fLastUsed,sizeof(TDateTime));
-    fLastPlayedMap:=0;
-    pSource.Read(fLastPlayedMap,1);
-    pSource.Read(b,1);  // MapCount
-    if b>0 then begin
-      SetLength(fMapCompleted,b);
-      for i:=0 to b-1 do begin
-        pSource.Read(b2,1);
-        fMapCompleted[i]:=(b2 and MAPCOMPLETEDMASK=MAPCOMPLETEDMASK);
-      end;
-    end;
-  end;
-end;
-
-function TSlot.fGetMapCompleted(index:integer):boolean;
-begin
-  if (index>=0) and (index<length(fMapCompleted)) then
-    Result:=fMapCompleted[index]
-  else
-    Result:=false;
-end;
-
-function TSlot.fGetMapCount:integer;
-begin
-  Result:=length(fMapCompleted);
-end;
-
-procedure TSlot.fSetMapCount(value:integer);
-var i,j:integer;
-begin
-  j:=length(fMapCompleted);
-  SetLength(fMapCompleted,value);
-  if value>j then
-    for i:=j to value-1 do
-      fMapCompleted[i]:=false;
-end;
-
-function TSlot.fGetCompletedMapCount:integer;
-var i:integer;
-begin
-  Result:=0;
-  for i:=0 to length(fMapCompleted)-1 do
-    if fMapCompleted[i] then inc(Result);
-end;
-
-procedure TSlot.fSetLastPlayedMap(value:integer);
-begin
-  if (value<>fLastPlayedMap) and (value>=0) and (value<length(fMapCompleted)) then begin
-    fLastPlayedMap:=value;
-  end;
-end;
-
-{$endregion}
-
-{ TVMU }
-{$region /fold}
-
-constructor TVMU.Create;
+constructor TSaveSlot.Create;
 begin
   inherited Create;
-  LoadFromFile(VMUFILENAME);
+  Clear;
+end;
+
+procedure TSaveSlot.Clear;
+var
+  I: Integer;
+begin
+  IsUsed := False;
+  fLastUsed := Now;
+  fLastPlayedMap := 0;
+  for I := 0 to High(fMapCompleted) do
+    fMapCompleted[I] := False;
+end;
+
+procedure TSaveSlot.UpdateLastUsed;
+begin
+  fLastUsed := Now;
+end;
+
+function TSaveSlot.GetMapCompleted(AIndex: Integer): Boolean;
+begin
+  if (AIndex >= 0) and (AIndex < Length(fMapCompleted)) then
+    Result := fMapCompleted[AIndex]
+  else
+    Result := False;
+end;
+
+procedure TSaveSlot.SetMapCompleted(AIndex: Integer; AValue: Boolean);
+begin
+  if (AIndex >= 0) and (AIndex < Length(fMapCompleted)) then
+    fMapCompleted[AIndex] := AValue;
+end;
+
+function TSaveSlot.GetMapCount: Integer;
+begin
+  Result := Length(fMapCompleted);
+end;
+
+procedure TSaveSlot.SetMapCount(AValue: Integer);
+var
+  OldLen, I: Integer;
+begin
+  if AValue < 0 then
+    AValue := 0;
+  OldLen := Length(fMapCompleted);
+  if AValue <> OldLen then
+  begin
+    SetLength(fMapCompleted, AValue);
+    for I := OldLen to AValue - 1 do
+      fMapCompleted[I] := False;
+  end;
+  if (fLastPlayedMap >= AValue) and (AValue > 0) then
+    fLastPlayedMap := AValue - 1
+  else if AValue = 0 then
+    fLastPlayedMap := 0;
+end;
+
+function TSaveSlot.GetCompletedMapCount: Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to High(fMapCompleted) do
+    if fMapCompleted[I] then
+      Inc(Result);
+end;
+
+procedure TSaveSlot.SetLastPlayedMap(AValue: Integer);
+begin
+  if (AValue >= 0) and ((Length(fMapCompleted) = 0) or (AValue < Length(fMapCompleted))) then
+    fLastPlayedMap := AValue
+  else
+    fLastPlayedMap := 0;
+end;
+
+{ TVMU }
+
+constructor TVMU.Create(const AFilePath: string);
+var
+  I: Integer;
+begin
+  inherited Create;
+  if AFilePath <> '' then
+    fFilePath := AFilePath
+  else
+    fFilePath := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + VMU_FILENAME;
+
+  fConfig := TConfiguration.Create;
+  for I := 0 to MAX_SLOTS - 1 do
+    fSlots[I] := TSaveSlot.Create;
+
+  if FileExists(fFilePath) then
+  begin
+    if not Load then
+    begin
+      Log.LogWarning('Save file could not be verified or loaded; using default state.', 'FNSVMU');
+      ResetDefaults;
+    end;
+  end
+  else
+    Log.LogStatus('No existing save file found; starting fresh (' + fFilePath + ')', 'FNSVMU');
 end;
 
 destructor TVMU.Destroy;
-var i:integer;
+var
+  I: Integer;
 begin
-  SaveToFile(VMUFILENAME);
-  for i:=0 to MAXSLOTS-1 do
-    fSlots[i].Free;
-  fConfig.Free;
+  try
+    Save;
+  except
+    on E: Exception do
+      Log.LogError('Failed to save VMU on shutdown: ' + E.Message, 'FNSVMU');
+  end;
+
+  for I := 0 to MAX_SLOTS - 1 do
+    FreeAndNil(fSlots[I]);
+  FreeAndNil(fConfig);
   inherited Destroy;
 end;
 
-procedure TVMU.LoadFromFile(pFilename:string);
-var S:TStream;i:integer;
+procedure TVMU.ResetDefaults;
+var
+  I: Integer;
 begin
-  if FileExists(pFilename) then begin
-    S:=TFileStream.Create(pFilename,fmOpenRead or fmShareDenyNone);
-    try
-      LoadFromStream(S);
-    finally
-      S.Free;
-    end;
-  end else begin
-    fConfig:=TConfiguration.Create;
-    for i:=0 to MAXSLOTS-1 do
-      fSlots[i]:=TSlot.Create;
-  end;
+  FreeAndNil(fConfig);
+  fConfig := TConfiguration.Create;
+  for I := 0 to MAX_SLOTS - 1 do
+    fSlots[I].Clear;
 end;
 
-procedure TVMU.LoadFromStream(pSource:TStream);
-var b:byte=0;s:string=#0#0#0;
+function TVMU.GetSlot(AIndex: Integer): TSaveSlot;
 begin
-  pSource.Read(s[1],3);
-  if s<>'VMU' then
-    raise Exception.Create(Format('Invalid VMU file marker! (not "%s")',[VMUMARKER]));
-  pSource.Read(b,1);
-  case b of
-    1:LoadFromStream_V1(pSource);
-    else
-      raise Exception.Create(Format('Invalid VMU file version! %d',[b]));
-  end;
+  if (AIndex >= 0) and (AIndex < MAX_SLOTS) then
+    Result := fSlots[AIndex]
+  else
+    raise Exception.CreateFmt('Invalid save slot index: %d', [AIndex]);
 end;
 
-procedure TVMU.SaveToFile(pFilename:string);
-var S:TStream;
+procedure TVMU.SetMapCount(AValue: Integer);
+var
+  I: Integer;
 begin
-  S:=TFileStream.Create(pFilename,fmCreate);
+  for I := 0 to MAX_SLOTS - 1 do
+    fSlots[I].MapCount := AValue;
+end;
+
+function TVMU.SerializeToJSON: UTF8String;
+var
+  Root, CfgObj, SlotObj: TJSONObject;
+  SlotsArr, CompletedArr: TJSONArray;
+  I, J: Integer;
+begin
+  Root := TJSONObject.Create;
   try
-    SaveToStream(S);
+    Root.Add('Version', 1);
+
+    CfgObj := TJSONObject.Create;
+    CfgObj.Add('SoundVolume', fConfig.SoundVolume);
+    CfgObj.Add('MusicVolume', fConfig.MusicVolume);
+    CfgObj.Add('FullScreen', fConfig.FullScreen);
+    CfgObj.Add('ScalingQuality', fConfig.ScalingQuality);
+    CfgObj.Add('LastUsedSlot', fConfig.LastUsedSlot);
+    Root.Add('Config', CfgObj);
+
+    SlotsArr := TJSONArray.Create;
+    for I := 0 to MAX_SLOTS - 1 do
+    begin
+      SlotObj := TJSONObject.Create;
+      SlotObj.Add('IsUsed', fSlots[I].IsUsed);
+      SlotObj.Add('LastUsed', Double(fSlots[I].LastUsed));
+      SlotObj.Add('LastPlayedMap', fSlots[I].LastPlayedMap);
+
+      CompletedArr := TJSONArray.Create;
+      for J := 0 to fSlots[I].MapCount - 1 do
+        CompletedArr.Add(fSlots[I].MapCompleted[J]);
+      SlotObj.Add('MapCompleted', CompletedArr);
+
+      SlotsArr.Add(SlotObj);
+    end;
+    Root.Add('Slots', SlotsArr);
+
+    Result := UTF8String(Root.AsJSON);
   finally
-    S.Free;
+    Root.Free;
   end;
 end;
 
-procedure TVMU.SaveToStream(pTarget:TStream);
-var s:string;i:integer;
+procedure TVMU.DeserializeFromJSON(const AJsonText: UTF8String);
+var
+  RootData, Node: TJSONData;
+  RootObj, CfgObj, SlotObj: TJSONObject;
+  SlotsArr, CompletedArr: TJSONArray;
+  I, J: Integer;
 begin
-  s:=VMUMARKER;
-  pTarget.Write(s[1],length(s));
-  i:=VMUSTREAMCURRENTVERSION;
-  pTarget.Write(i,1);
-  Config.SaveToStream(pTarget);
-  for i:=0 to MAXSLOTS-1 do
-    fSlots[i].SaveToStream(pTarget);
-end;
+  RootData := GetJSON(string(AJsonText));
+  try
+    if not (RootData is TJSONObject) then
+      raise Exception.Create('Invalid save payload structure.');
+    RootObj := TJSONObject(RootData);
 
-{procedure TVMU.SetSlotUsed(pSlot: integer);
-var i:integer;
-begin
-  if pSlot in [0..MAXSLOTS-1] then begin
-    i:=random(255)+1;  // 1..255
-    WriteData(pSlot,fLevelPackID,SLOTSTATEOFFSET,1,i);
-    UpdateSlotTimestamp(pSlot);
-  end else raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
-end;
-
-function TVMU.IsSlotUsed(pSlot: integer): boolean;
-var i:integer;
-begin
-  if pSlot in [0..MAXSLOTS-1] then begin
-    i:=0;
-    if ReadData(pSlot,fLevelPackID,SLOTSTATEOFFSET,1,i) then begin
-      Result:=(i<>0);
-    end else
-      Result:=false;
-  end else raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
-end;}
-
-{procedure TVMU.SelectSlot(pSlot: integer);
-begin
-  // -1 means unselect slot
-  if (pSlot>=-1) and (pSlot<MAXSLOTS) then begin
-    fSlot:=pSlot;
-  end else Log.LogWarning(Format('Invalid slot number! (Got: %d, should be: -1..%d)',[pSlot,MAXSLOTS-1]));
-end;}
-
-{function TVMU.IsMapCompleted(pSlot,pMapNo:integer):boolean;
-var i:integer;
-begin
-  if fMapCount>-1 then begin
-    if pSlot in [0..MAXSLOTS-1] then begin
-      if (pMapNo>=0) and (pMapNo<fMapCount) then begin
-        i:=0;
-        if ReadData(pSlot,fLevelPackID,pMapNo+SLOTMAPSTATESOFFSET,1,i) then
-          Result:=i and MAPCOMPLETEDMASK<>0
-        else
-          Result:=false;
-      end else raise Exception.Create(Format('Invalid map number! (Got: %d, should be: 0..%d)',[pMapNo,fMapCount]))
-    end else raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
-  end else raise Exception.Create('Set VMU.MapCount before calling VMU.GetMapState!');
-end;
-
-procedure TVMU.SetMapState(pSlot,pMapNo:integer; pCompleted:boolean);
-const CompleteMasks:array[0..6] of byte=(1,4,5,64,65,68,69);
-var i:integer;
-begin
-  if fMapCount>-1 then begin
-    if pSlot in [0..MAXSLOTS-1] then begin
-      if (pMapNo>=0) and (pMapNo<fMapCount) then begin
-        SetSlotUsed(pSlot);
-        if pCompleted then
-          i:=random(256) and MAPCOMPLETEDINVERSEMASK or CompleteMasks[random(7)]
-        else
-          i:=random(256) and MAPCOMPLETEDINVERSEMASK;
-        if not WriteData(pSlot,fLevelPackID,pMapNo+SLOTMAPSTATESOFFSET,1,i) then
-          raise Exception.Create(Format('WriteData failed! (Slot: %d, LPID: %d, MapNo: %d, Data: %d)',[pSlot,fLevelPackID,pMapNo,i]))
-      end else raise Exception.Create(Format('Invalid map number! (Got: %d, should be: 0..%d)',[pMapNo,fMapCount]))
-    end else raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
-  end else raise Exception.Create('Set VMU.MapCount before calling VMU.SetMapState!');
-end;
-
-procedure TVMU.ClearSlot(pSlot:integer);
-begin
-  if (pSlot>0) and (pSlot<MAXSLOTS) then
-    ClearData(pSlot,fLevelPackID)
-  else
-    raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
-end;
-
-function TVMU.GetCompletedMapCount(pSlot:integer):integer;
-var i:integer;
-begin
-  if fMapCount>-1 then begin
-    if pSlot in [0..MAXSLOTS-1] then begin
-      Result:=0;
-      for i:=0 to fMapCount-1 do
-        if IsMapCompleted(pSlot,i) then inc(Result);
+    Node := RootObj.Find('Config');
+    if Node is TJSONObject then
+    begin
+      CfgObj := TJSONObject(Node);
+      fConfig.SoundVolume := CfgObj.Get('SoundVolume', 0.5);
+      fConfig.MusicVolume := CfgObj.Get('MusicVolume', 0.5);
+      fConfig.FullScreen := CfgObj.Get('FullScreen', False);
+      fConfig.ScalingQuality := CfgObj.Get('ScalingQuality', 0);
+      fConfig.LastUsedSlot := CfgObj.Get('LastUsedSlot', 0);
     end;
-  end else
-    raise Exception.Create('Set VMU.MapCount before calling VMU.GetCompletedMapCount!');
+
+    Node := RootObj.Find('Slots');
+    if Node is TJSONArray then
+    begin
+      SlotsArr := TJSONArray(Node);
+      for I := 0 to MAX_SLOTS - 1 do
+      begin
+        fSlots[I].Clear;
+        if (I < SlotsArr.Count) and (SlotsArr.Items[I] is TJSONObject) then
+        begin
+          SlotObj := TJSONObject(SlotsArr.Items[I]);
+          fSlots[I].IsUsed := SlotObj.Get('IsUsed', False);
+          fSlots[I].LastUsed := TDateTime(SlotObj.Get('LastUsed', Double(Now)));
+
+          Node := SlotObj.Find('MapCompleted');
+          if Node is TJSONArray then
+          begin
+            CompletedArr := TJSONArray(Node);
+            fSlots[I].MapCount := CompletedArr.Count;
+            for J := 0 to CompletedArr.Count - 1 do
+              fSlots[I].MapCompleted[J] := CompletedArr.Booleans[J];
+          end;
+
+          fSlots[I].LastPlayedMap := SlotObj.Get('LastPlayedMap', 0);
+        end;
+      end;
+    end;
+  finally
+    RootData.Free;
+  end;
 end;
 
-procedure TVMU.CompleteAllMaps(pSlot:integer);
-var i:integer;
+procedure TVMU.Save;
+var
+  JsonPayload: UTF8String;
+  CompressedStream, EncryptedStream: TMemoryStream;
+  CompStream: TCompressionStream;
+  EncStream: TBlowFishEncryptStream;
+  OutFile: TFileStream;
+  Salt: TSaltBytes;
+  KeyDigest, MacDigest: TSHA1Digest;
+  BFKey: TBlowFishKey;
+  PayloadLen: UInt32;
+  TempPath: string;
 begin
-  if fMapCount>-1 then begin
-    if pSlot in [0..MAXSLOTS-1] then begin
-      for i:=0 to fMapCount-1 do
-        SetMapState(pSlot,i,true);
-    end else
-      raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
-  end else
-    raise Exception.Create('Set VMU.MapCount before calling VMU.CompleteAllMaps!');
+  JsonPayload := SerializeToJSON;
+  FillChar(Salt, SizeOf(Salt), 0);
+  GenerateRandomSalt(Salt);
+  KeyDigest := DeriveBlowfishKey(Salt);
+  FillChar(BFKey, SizeOf(BFKey), 0);
+  Move(KeyDigest[0], BFKey[0], SizeOf(KeyDigest));
+
+  CompressedStream := TMemoryStream.Create;
+  EncryptedStream := TMemoryStream.Create;
+  try
+    // 1. Compress UTF-8 JSON payload using standard FPC ZStream
+    CompStream := TCompressionStream.Create(clDefault, CompressedStream, False);
+    try
+      if Length(JsonPayload) > 0 then
+        CompStream.WriteBuffer(JsonPayload[1], Length(JsonPayload));
+    finally
+      CompStream.Free;
+    end;
+
+    // 2. Encrypt length-prefixed compressed data using FPC BlowFish
+    PayloadLen := UInt32(CompressedStream.Size);
+    EncStream := TBlowFishEncryptStream.Create(BFKey, SizeOf(KeyDigest), EncryptedStream);
+    try
+      EncStream.WriteBuffer(PayloadLen, SizeOf(PayloadLen));
+      if CompressedStream.Size > 0 then
+      begin
+        CompressedStream.Position := 0;
+        EncStream.CopyFrom(CompressedStream, CompressedStream.Size);
+      end;
+      EncStream.Flush;
+    finally
+      EncStream.Free;
+    end;
+
+    // 3. Compute salted SHA-1 integrity MAC over header + salt + ciphertext
+    MacDigest := ComputeSaveMAC(SAVE_FORMAT_VERSION, Salt,
+      EncryptedStream.Memory, EncryptedStream.Size);
+
+    // 4. Write atomically via temp file
+    TempPath := fFilePath + '.tmp';
+    OutFile := TFileStream.Create(TempPath, fmCreate);
+    try
+      OutFile.WriteBuffer(SAVE_MAGIC[0], SizeOf(SAVE_MAGIC));
+      OutFile.WriteBuffer(SAVE_FORMAT_VERSION, SizeOf(SAVE_FORMAT_VERSION));
+      OutFile.WriteBuffer(Salt[0], SizeOf(Salt));
+      OutFile.WriteBuffer(MacDigest, SizeOf(MacDigest));
+      if EncryptedStream.Size > 0 then
+      begin
+        EncryptedStream.Position := 0;
+        OutFile.CopyFrom(EncryptedStream, EncryptedStream.Size);
+      end;
+    finally
+      OutFile.Free;
+    end;
+
+    if FileExists(fFilePath) then
+      DeleteFile(fFilePath);
+    RenameFile(TempPath, fFilePath);
+    Log.LogStatus('Saved protected VMU file: ' + fFilePath, 'FNSVMU');
+  finally
+    EncryptedStream.Free;
+    CompressedStream.Free;
+  end;
 end;
 
-procedure TVMU.UpdateSlotTimestamp(pSlot: integer);
-var i,j,k,l:word;
+function TVMU.Load: Boolean;
+const
+  HEADER_SIZE = SizeOf(SAVE_MAGIC) + SizeOf(Byte) + SizeOf(TSaltBytes) + SizeOf(TSHA1Digest);
+var
+  InFile: TFileStream;
+  Magic: array[0..3] of AnsiChar;
+  Ver: Byte;
+  Salt: TSaltBytes;
+  StoredMac, ExpectedMac, KeyDigest: TSHA1Digest;
+  BFKey: TBlowFishKey;
+  CipherStream, CompressedStream, PlainStream: TMemoryStream;
+  DecStream: TBlowFishDecryptStream;
+  DecompStream: TDecompressionStream;
+  PayloadLen: UInt32;
+  Buf: array[0..4095] of Byte;
+  BytesRead: LongInt;
+  JsonText: UTF8String;
 begin
-  if pSlot in [0..MAXSLOTS-1] then begin
-    DecodeDate(Now,i,j,k);
-    if not (
-        WriteData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET,2,i) and
-        WriteData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET+2,1,j) and
-        WriteData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET+3,1,k)) then
-      raise Exception.Create('Cannot update slot last use date!');
-    DecodeTime(Now,i,j,k,l);
-    if not (
-        WriteData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET+4,1,i) and
-        WriteData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET+5,1,j)) then
-      raise Exception.Create('Cannot update slot last use time!');
-  end else
-    raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
+  Result := False;
+  if not FileExists(fFilePath) then
+    Exit;
+
+  FillChar(Magic, SizeOf(Magic), 0);
+  Ver := 0;
+  FillChar(Salt, SizeOf(Salt), 0);
+  FillChar(StoredMac, SizeOf(StoredMac), 0);
+  PayloadLen := 0;
+  FillChar(Buf, SizeOf(Buf), 0);
+  JsonText := '';
+
+  CipherStream := TMemoryStream.Create;
+  CompressedStream := TMemoryStream.Create;
+  PlainStream := TMemoryStream.Create;
+  try
+    try
+      InFile := TFileStream.Create(fFilePath, fmOpenRead or fmShareDenyWrite);
+      try
+        if InFile.Size <= HEADER_SIZE then
+        begin
+          Log.LogWarning('Save file too small: ' + fFilePath, 'FNSVMU');
+          Exit;
+        end;
+
+        InFile.ReadBuffer(Magic[0], SizeOf(Magic));
+        if (Magic[0] <> SAVE_MAGIC[0]) or (Magic[1] <> SAVE_MAGIC[1]) or
+           (Magic[2] <> SAVE_MAGIC[2]) or (Magic[3] <> SAVE_MAGIC[3]) then
+        begin
+          Log.LogWarning('Invalid save file header magic.', 'FNSVMU');
+          Exit;
+        end;
+
+        InFile.ReadBuffer(Ver, SizeOf(Ver));
+        if Ver <> SAVE_FORMAT_VERSION then
+        begin
+          Log.LogWarning(Format('Unsupported save file version: %d', [Ver]), 'FNSVMU');
+          Exit;
+        end;
+
+        InFile.ReadBuffer(Salt[0], SizeOf(Salt));
+        InFile.ReadBuffer(StoredMac, SizeOf(StoredMac));
+
+        CipherStream.CopyFrom(InFile, InFile.Size - InFile.Position);
+      finally
+        InFile.Free;
+      end;
+
+      // Verify MAC BEFORE decrypting/decompressing
+      ExpectedMac := ComputeSaveMAC(Ver, Salt, CipherStream.Memory, CipherStream.Size);
+      if not SHA1Match(StoredMac, ExpectedMac) then
+      begin
+        Log.LogWarning('Save file integrity check failed (file was modified or corrupted)!', 'FNSVMU');
+        Exit;
+      end;
+
+      // Decrypt with BlowFish
+      KeyDigest := DeriveBlowfishKey(Salt);
+      FillChar(BFKey, SizeOf(BFKey), 0);
+      Move(KeyDigest[0], BFKey[0], SizeOf(KeyDigest));
+      CipherStream.Position := 0;
+      DecStream := TBlowFishDecryptStream.Create(BFKey, SizeOf(KeyDigest), CipherStream);
+      try
+        DecStream.ReadBuffer(PayloadLen, SizeOf(PayloadLen));
+        if (PayloadLen = 0) or (PayloadLen > 4 * 1024 * 1024) then
+        begin
+          Log.LogWarning('Invalid decrypted save payload length.', 'FNSVMU');
+          Exit;
+        end;
+        CompressedStream.CopyFrom(DecStream, PayloadLen);
+      finally
+        DecStream.Free;
+      end;
+
+      // Decompress with ZStream
+      CompressedStream.Position := 0;
+      DecompStream := TDecompressionStream.Create(CompressedStream, False);
+      try
+        repeat
+          BytesRead := DecompStream.Read(Buf[0], SizeOf(Buf));
+          if BytesRead > 0 then
+            PlainStream.WriteBuffer(Buf[0], BytesRead);
+        until BytesRead = 0;
+      finally
+        DecompStream.Free;
+      end;
+
+      SetLength(JsonText, PlainStream.Size);
+      if PlainStream.Size > 0 then
+      begin
+        PlainStream.Position := 0;
+        PlainStream.ReadBuffer(JsonText[1], PlainStream.Size);
+      end;
+
+      DeserializeFromJSON(JsonText);
+      Log.LogStatus('Loaded and verified protected VMU file: ' + fFilePath, 'FNSVMU');
+      Result := True;
+    except
+      on E: Exception do
+      begin
+        Log.LogWarning('Error reading save file: ' + E.Message, 'FNSVMU');
+        Result := False;
+      end;
+    end;
+  finally
+    PlainStream.Free;
+    CompressedStream.Free;
+    CipherStream.Free;
+  end;
 end;
-
-function TVMU.GetSlotLastUseDate(pSlot: integer): string;
-var i,j,k:word;
-begin
-  if pSlot in [0..MAXSLOTS-1] then begin
-    i:=0;j:=0;k:=0;
-    if not(
-        ReadData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET,2,i) and
-        ReadData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET+2,1,j) and
-        ReadData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET+3,1,k)) then
-      raise Exception.Create('Cannot read slot last use date!');
-    Result:=Format('%d.%.2d.%d',[i,j,k]);
-  end else
-    raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
-end;
-
-function TVMU.GetSlotLastUseTime(pSlot: integer): string;
-var i,j:word;
-begin
-  if pSlot in [0..MAXSLOTS-1] then begin
-    i:=0;j:=0;
-    if not(
-        ReadData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET+4,1,i) and
-        ReadData(pSlot,fLevelPackID,SLOTLASTUSEOFFSET+5,1,j)) then
-      raise Exception.Create('Cannot read slot last use time!');
-    Result:=Format('%d.%.2d',[i,j]);
-  end else
-    raise Exception.Create(Format('Invalid slot number! (Got: %d, should be: 0..%d)',[pSlot,MAXSLOTS-1]));
-end;
-
-procedure TVMU.fSetSoundVolume(value: float);
-begin
-  if (value<>fSoundVolume) and (value>=0) and (value<=1) then fSoundVolume:=value;
-end;
-
-procedure TVMU.fSetMusicVolume(value: float);
-begin
-  if (value<>fMusicVolume) and (value>=0) and (value<=1) then fMusicVolume:=value;
-end;}
-
-procedure TVMU.fSetMapCount(value: integer);
-var i:integer;
-begin
-  if (value>0) and (value<256) then begin
-    for i:=0 to MAXSLOTS-1 do
-      fSlots[i].MapCount:=value;
-  end else
-    raise Exception.Create(Format('Invalid MapCount value! (%d)',[value]));
-end;
-
-{procedure TVMU.fSetLastUsedSlot(value: integer);
-begin
-  if (value<>fLastUsedSlot) then fLastUsedSlot:=value;
-end;}
-
-procedure TVMU.LoadFromStream_V1(pSource:TStream);
-//<config(r)><slot0data(r)><slot1data(r)><slot2data(r)>
-var i:integer;
-begin
-  fConfig:=TConfiguration.CreateFromStream(pSource);
-  for i:=0 to MAXSLOTS-1 do
-    fSlots[i]:=TSlot.CreateFromStream(pSource);
-end;
-
-function TVMU.fGetSlot(index:integer):TSlot;
-begin
-  if (index>=0) and (index<MAXSLOTS) then
-    Result:=fSlots[index]
-  else
-    raise Exception.Create(Format('Invalid slot number! (%d)',[index]));
-end;
-
-{$endregion}
 
 end.
-
-{
-
-  Used types:
-    (b) - byte (UInt8), 1 byte
-    (w) - word (UInt16), 2 bytes
-    (d) - dword (UInt32), 4 bytes
-    (f) - float (Double), 4 bytes
-    (dt) - TDateTime, 4 bytes
-    (r) - record, contains one or more fields, varying in size
-
-  File map (version 1):
-    0    3           4          16            .             .
-    "VMU"<version(b)><config(r)><slot0data(r)><slot1data(r)><slot2data(r)>
-
-  Version (now and later):
-    File or block version.
-
-  Config block format (version 1):
-    <version(b)><sound_volume(f)><music_volume(f)><flags(b)><unused(w)>
-
-  Volumes:
-     Float values beetween 0 and 1 inclusive.
-
-  Flag bits:
-     0   - FullScreen (1-True, 0-False)
-     1-2 - Scaling quality (when FullScreen is true) (0..3)
-     3-4 - Last used slot (0..2, 3 is invalid will be replaced with 0 at loading)
-     5-7 - Not used, can be anything
-
-  One save slot data format (version 1):
-    0           1         2                   6
-    <version(b)><state(b)><last_save_time(dt)><last_played_map(b)>
-    7             8
-    <map_count(b)><map_completion_data(r)>
-
-  State:
-    0     - unused - the remaining data does not present!
-    not 0 - used
-
-  Map_completion_data:
-    0                         n-1
-    <is_map_1_completed(b)>...<is_map_n_completed(b)>
-
-  Is_map_n_completed:
-    Seemingly random number, when (value and 69)<>0 -> completed, otherwise not.
-
-}

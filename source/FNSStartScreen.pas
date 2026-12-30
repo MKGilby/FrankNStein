@@ -13,59 +13,61 @@ uses
   SysUtils;
 
 type
-
   { TStartScreen }
 
-  TStartScreen=class
-    function Run:integer;
+  TStartScreen = class
+  public
+    function Run(const ABuildYear: string): Integer;
   end;
 
 implementation
 
-uses SDL2, mk_sdl2, FNSShared;
+uses
+  FNSShared, FNSFont;
 
 { TStartScreen }
 
-function TStartScreen.Run: integer;
+function TStartScreen.Run(const ABuildYear: string): Integer;
 const
-  TEXTTOP=110;
-  FLASHDELAY=450;
+  TEXT_TOP = 110;
+  FLASH_DELAY_MS = 450;
 var
-  TickStart:UInt64;
+  StartTime: Double;
+  ElapsedMs: Int64;
 begin
-  Result:=RES_NONE;
-  ClearKeys;
-  TickStart:=GetTickCount64;
+  Result := RES_NONE;
+  StartTime := Engine.ElapsedSeconds;
+
   repeat
-    SDL_SetRenderDrawColor(PrimaryWindow.Renderer,DEFAULTCOLORS[0,0],DEFAULTCOLORS[0,1],DEFAULTCOLORS[0,2],255);
-    SDL_RenderClear(PrimaryWindow.Renderer);
+    Engine.BeginLogicalFrame(DefaultColor(0));
 
-    PutTexture(57,8,MM.Textures.ItemByName['Logo']);
-    PutTexture(256-24,192-48,MM.Textures.ItemByName['Speccy']);
-    if (GetTickCount64-TickStart) mod (FLASHDELAY*2)<FLASHDELAY then
-      if Assigned(Controller) then
-        MM.Fonts['White'].OutText('PRESS '#128' TO START',LOGICALWINDOWWIDTH div 2,64,1)
-      else
-        MM.Fonts['White'].OutText('PRESS SPACE TO START',LOGICALWINDOWWIDTH div 2,64,1);
-    MM.Fonts['Blue'].OutText('FRANK N. STEIN RE-BOOTED',LOGICALWINDOWWIDTH div 2,TEXTTOP,1);
-    MM.Fonts['Blue'].OutText('@1984-2011 COLIN STEWART',LOGICALWINDOWWIDTH div 2,TEXTTOP+10,1);
-    MM.Fonts['Pink'].OutText('THIS REFURBICATION @2025 MKSZTSZ',LOGICALWINDOWWIDTH div 2,TEXTTOP+22,1);
-    MM.Fonts['Yellow'].OutText('MUSIC AND SOUND - MIKE FRALEY',LOGICALWINDOWWIDTH div 2,TEXTTOP+34,1);
-    MM.Fonts['Yellow'].OutText('GFX AND CODE - GILBY',LOGICALWINDOWWIDTH div 2,TEXTTOP+44,1);
-    MM.Fonts['Purple'].OutText('DEVELOPED USING SDL2, BASS',LOGICALWINDOWWIDTH div 2,TEXTTOP+56,1);
-    MM.Fonts['Purple'].OutText('AND LAZARUS 4.2 (FPC 3.2.2)',LOGICALWINDOWWIDTH div 2,TEXTTOP+66,1);
+      Engine.DrawTextureAt(MM.GetTexture('Logo'), 57, 8);
+      Engine.DrawTextureAt(MM.GetTexture('Speccy'), LOGICAL_WINDOW_WIDTH - 24, LOGICAL_WINDOW_HEIGHT - 48);
 
-    {$ifndef LimitFPS} FlipNoLimit; {$else} Flip; {$endif}
-    HandleMessages;
-    if keys[SDL_SCANCODE_ESCAPE] or
-       controllerbuttons[SDL_CONTROLLER_BUTTON_B] or
-       Terminate then Result:=RES_TERMINATE;
-    if keys[SDL_SCANCODE_RETURN] or
-       keys[SDL_SCANCODE_SPACE] or
-       controllerbuttons[SDL_CONTROLLER_BUTTON_A] then Result:=RES_SUCCESS;
-  until Result<>RES_NONE;
-  ClearControllerButtons;
+      ElapsedMs := Trunc((Engine.ElapsedSeconds - StartTime) * 1000.0);
+      if (ElapsedMs mod (FLASH_DELAY_MS * 2)) < FLASH_DELAY_MS then
+      begin
+        if Engine.HasGamepad then
+          MM.Fonts['White'].OutText('PRESS '#128' TO START', LOGICAL_WINDOW_WIDTH div 2, 64, mjCenter)
+        else
+          MM.Fonts['White'].OutText('PRESS SPACE TO START', LOGICAL_WINDOW_WIDTH div 2, 64, mjCenter);
+      end;
+
+      MM.Fonts['Blue'].OutText('FRANK N. STEIN RE-BOOTED', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP, mjCenter);
+      MM.Fonts['Blue'].OutText('@1984-2011 COLIN STEWART', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 10, mjCenter);
+      MM.Fonts['Pink'].OutText('THIS REFURBICATION @'+ABuildYear+' MKSZTSZ', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 22, mjCenter);
+      MM.Fonts['Yellow'].OutText('MUSIC AND SOUND - MIKE FRALEY', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 34, mjCenter);
+      MM.Fonts['Yellow'].OutText('GFX AND CODE - GILBY', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 44, mjCenter);
+      MM.Fonts['Purple'].OutText('DEVELOPED USING RAYLIB (RAY4LAZ)', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 56, mjCenter);
+      MM.Fonts['Purple'].OutText('AND LAZARUS (FPC ' + {$I %FPCVERSION%} + ')', LOGICAL_WINDOW_WIDTH div 2, TEXT_TOP + 66, mjCenter);
+
+    Engine.EndLogicalFrame;
+
+    if Engine.IsBackPressed or Engine.ShouldTerminate then
+      Result := RES_TERMINATE
+    else if Engine.IsConfirmPressed then
+      Result := RES_SUCCESS;
+  until Result <> RES_NONE;
 end;
 
 end.
-

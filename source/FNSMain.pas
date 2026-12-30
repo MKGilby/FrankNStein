@@ -5,101 +5,148 @@
 
 unit FNSMain;
 
-{$mode Delphi}{$H+}
+{$mode delphi}{$H+}
 
 interface
 
 uses
-  SysUtils, mk_sdl2;
+  SysUtils;
 
 type
-
   { TMain }
 
-  TMain=class
-    constructor Create(iVersion,iBuildDate:string);
+  TMain = class
+  public
+    constructor Create(const AVersion, ABuildDate: string);
     destructor Destroy; override;
     procedure Run;
   private
-    fMainWindow:TWindow;
+    fBuildYear:string;
+    procedure DrawOverlay;
   end;
 
 implementation
 
-uses sdl2, MKToolbox, Logger, MKStream, FNSShared, MAD4MidLevelUnit, MKAudio,
-  Animation2Unit, FNSStartScreen, FNSSlotSelector, FNSMapSelect, FNSPlay1Map;
+uses
+  FNSLog, FNSAssetPaths, FNSEngine, FNSShared, FNSFont, FNSStartScreen, FNSSlotSelector,
+  FNSMapSelect, FNSPlay1Map;
 
 { TMain }
 
-constructor TMain.Create(iVersion,iBuildDate:string);
-{$ifndef DEBUG}var MAD4:TMAD4MidLevel;{$endif}
+constructor TMain.Create(const AVersion, ABuildDate: string);
+var
+  Title: string;
 begin
-  randomize;
-{$IFDEF DEBUG}
-  // Set logging level
-  Log.SetLogLevel(llAll);
-  MKStreamOpener.AddDirectory('..\data',0);
-{$ELSE}
-  // Set logging level
-  Log.SetLogLevel(llStatus);
-  MKStreamOpener.AddDirectory('.',0);
-  MAD4:=TMAD4MidLevel.Create(ExtractFilePath(paramstr(0))+'\FrankNStein.data');
-  MKStreamOpener.AddOtherSource(MAD4,100);
-{$ENDIF}
-  SDL_Init(SDL_INIT_VIDEO or SDL_INIT_GAMECONTROLLER);
-  SDL_SetHint(SDL_HINT_RENDER_VSYNC,'1');
+  inherited Create;
+  Randomize;
 
-  fMainWindow:=TWindow.CreateCustomSized(
-    SDL_WINDOWPOS_CENTERED,
-    SDL_WINDOWPOS_CENTERED,
-    WINDOWWIDTH,
-    WINDOWHEIGHT,
-    LOGICALWINDOWWIDTH,
-    LOGICALWINDOWHEIGHT,
-    Format('Frank N Stein Refurbished V%s (%s)',[iVersion,StringReplace(iBuildDate,'/','.',[rfReplaceAll])]));
+  {$IFDEF DEBUG}
+  Log.MinLevel := llAll;
+  Assets.AddDirectory('..' + PathDelim + 'data');
+  Assets.AddDirectory('data');
+  Assets.AddArchive('FrankNStein.pak');
+  {$ELSE}
+  Log.MinLevel := llStatus;
+  Assets.AddArchive('FrankNStein.pak');
+  Assets.AddDirectory('data');
+  Assets.AddDirectory('..' + PathDelim + 'data');
+  Assets.AddDirectory('.');
+  {$ENDIF}
 
-  Controller:=FindController;
+  Title := Format('Frank N Stein Refurbished V%s (%s)',
+    [AVersion, StringReplace(ABuildDate, '/', '.', [rfReplaceAll])]);
 
-  Init_Audio;
-
-  SetFPS(60);
+  Engine := TGameEngine.Create(
+    WINDOW_WIDTH,
+    WINDOW_HEIGHT,
+    LOGICAL_WINDOW_WIDTH,
+    LOGICAL_WINDOW_HEIGHT,
+    Title
+  );
 
   LoadAssets;
+  if Assigned(Audio) then
+    Engine.OnFrameUpdate := Audio.Update;
+  Engine.OnDrawOverlay := DrawOverlay;
+
+  fBuildYear:=copy(ABuildDate,1,4);
+end;
+
+procedure TMain.DrawOverlay;
+begin
+  if Assigned(MM) then
+    MM.Fonts['Lime'].OutText(Format('%.3d', [Engine.CurrentFPS]), 0, 0, mjLeft);
 end;
 
 destructor TMain.Destroy;
 begin
   FreeAssets;
-  fMainWindow.Free;
+  FreeAndNil(Engine);
   inherited Destroy;
 end;
 
 procedure TMain.Run;
-var res:integer;
+var
+  Res, SelectedMap: Integer;
+  StartScreen: TStartScreen;
+  SlotSelector: TSlotSelector;
+  MapSelect: TMapSelect;
+  Play1Map: TPlay1Map;
 begin
-//  MM.Musics.ItemByName['Main']._music.Play;
-  with TStartScreen.Create do try res:=Run; finally Free; end;
-  if res=RES_SUCCESS then begin
-    repeat
-      with TSlotSelector.Create do try res:=Run; finally Free; end;
-      if res=RES_SUCCESS then begin
-        VMU.Slots[VMU.Config.LastUsedSlot].IsUsed:=true;
-        VMU.Slots[VMU.Config.LastUsedSlot].UpdateLastUsed;
-        repeat
-          with TMapSelect.Create(VMU.Slots[VMU.Config.LastUsedSlot].LastPlayedMap) do try res:=Run; finally Free; end;
-          if res>RES_NONE then begin
-            dec(res);
-            VMU.Slots[VMU.Config.LastUsedSlot].LastPlayedMap:=res;
-            with TPlay1Map.Create(res) do try res:=Run; finally Free; end;
-            if res=RES_BACK then res:=RES_NONE;
-          end;
-        until (res=RES_TERMINATE) or (res=RES_BACK);
-//        with TMapSelect.Create(VMU.Slots[VMU.Config.LastUsedSlot].) do try res:=Run;
-      end;
-    until res=RES_TERMINATE;
+  if Assigned(Audio) then
+    Audio.PlayMusic('Main');
+
+  StartScreen := TStartScreen.Create;
+  try
+    Res := StartScreen.Run(fBuildYear);
+  finally
+    StartScreen.Free;
   end;
-//  MM.Musics.ItemByName['Main']._music.Stop;
+
+  if Res = RES_SUCCESS then
+  begin
+    repeat
+      SlotSelector := TSlotSelector.Create;
+      try
+        Res := SlotSelector.Run;
+      finally
+        SlotSelector.Free;
+      end;
+
+      if Res = RES_SUCCESS then
+      begin
+        VMU.Slots[VMU.Config.LastUsedSlot].IsUsed := True;
+        VMU.Slots[VMU.Config.LastUsedSlot].UpdateLastUsed;
+        VMU.Save;
+
+        repeat
+          MapSelect := TMapSelect.Create(VMU.Slots[VMU.Config.LastUsedSlot].LastPlayedMap);
+          try
+            Res := MapSelect.Run;
+          finally
+            MapSelect.Free;
+          end;
+
+          if Res > RES_NONE then
+          begin
+            SelectedMap := Res - 1;
+            VMU.Slots[VMU.Config.LastUsedSlot].LastPlayedMap := SelectedMap;
+            VMU.Save;
+
+            Play1Map := TPlay1Map.Create(SelectedMap);
+            try
+              Res := Play1Map.Run;
+            finally
+              Play1Map.Free;
+            end;
+
+            if Res = RES_BACK then
+              Res := RES_NONE;
+          end;
+        until (Res = RES_TERMINATE) or (Res = RES_BACK);
+      end;
+    until Res = RES_TERMINATE;
+  end;
 end;
 
 end.
-

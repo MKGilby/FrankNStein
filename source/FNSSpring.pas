@@ -5,129 +5,161 @@
 
 unit FNSSpring;
 
-{$mode Delphi}{$H+}
+{$mode delphi}{$H+}
 
 interface
 
-uses SysUtils, fgl, Animation2Unit;
+uses
+  SysUtils, Generics.Collections, FNSAnimation;
 
 type
+  TSpringState = (ssIdle, ssKicking);
 
   { TSpring }
 
-  TSpring=class
-    constructor Create(iX,iY:integer);
-    destructor Destroy; override;
-    procedure Draw;
-    procedure Move(pTimeUsed:double);
-    procedure Kick;
+  TSpring = class
   private
-    fState:(sIdle,sKicking);
-    fFase:double;
-    fX,fY:integer;
-    fAnimation:TAnimation;
+    fState: TSpringState;
+    fPhase: Double;
+    fX: Integer;
+    fY: Integer;
+    fAnimation: TAnimation;
   public
-    PushedDown:boolean;
-    property X:integer read fX;
-    property Y:integer read fY;
+    PushedDown: Boolean;
+
+    constructor Create(AX, AY: Integer);
+    destructor Destroy; override;
+
+    procedure Draw;
+    procedure Move(ADeltaTime: Double);
+    procedure Kick;
+
+    property X: Integer read fX;
+    property Y: Integer read fY;
   end;
 
   { TSprings }
 
-  TSprings=class(TFPGObjectList<TSpring>)
-    procedure AddSpringAt(iX,iY:integer);
+  TSprings = class(TObjectList<TSpring>)
+  public
+    constructor Create;
+    procedure AddSpringAt(AX, AY: Integer);
     procedure Draw;
-    procedure Move(pTimeUsed:double);
-    function SpringAt(pX,pY:integer):TSpring;
+    procedure Move(ADeltaTime: Double); reintroduce;
+    function SpringAt(AX, AY: Integer): TSpring;
   end;
 
 implementation
 
-uses FNSShared, Logger;
+uses
+  FNSShared;
 
 const
-  KICKANIMSPEED=3;  // frame/sec
-  ANIMFRAMES:array[0..21] of integer=(0,1,2,3,4,5,6,7,6,5,4,3,2,1,0,1,2,3,4,3,2,1);
+  KICK_ANIM_SPEED = 3.0; // cycles / sec
+  ANIM_FRAMES: array[0..21] of Integer = (
+    0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1
+  );
 
 { TSpring }
 
-constructor TSpring.Create(iX,iY:integer);
+constructor TSpring.Create(AX, AY: Integer);
 begin
-  fX:=iX;
-  fY:=iY;
-  fAnimation:=MM.Animations.ItemByName['Spring'].SpawnAnimation;
-  PushedDown:=false;
-  fState:=sIdle;
+  inherited Create;
+  fX := AX;
+  fY := AY;
+  fAnimation := MM.SpawnAnimation('Spring');
+  PushedDown := False;
+  fState := ssIdle;
+  fPhase := 0.0;
 end;
 
 destructor TSpring.Destroy;
 begin
-  if Assigned(fAnimation) then fAnimation.Free;
+  FreeAndNil(fAnimation);
   inherited Destroy;
 end;
 
 procedure TSpring.Draw;
+var
+  FrameIdx: Integer;
 begin
   case fState of
-    sIdle:begin
-      if not PushedDown then
-        fAnimation.PutFrame(fX*8,fY*8-8,1)
-      else
-        fAnimation.PutFrame(fX*8,fY*8-8,0);
-    end;
-    sKicking:begin
-      fAnimation.PutFrame(fX*8,fY*8-8,ANIMFRAMES[trunc(fFase*(length(ANIMFRAMES)-1))]);
-    end;
+    ssIdle:
+      begin
+        if not PushedDown then
+          fAnimation.Draw(fX * 8, fY * 8 - 8, 1)
+        else
+          fAnimation.Draw(fX * 8, fY * 8 - 8, 0);
+      end;
+    ssKicking:
+      begin
+        FrameIdx := Trunc(fPhase * High(ANIM_FRAMES));
+        if FrameIdx < 0 then FrameIdx := 0;
+        if FrameIdx > High(ANIM_FRAMES) then FrameIdx := High(ANIM_FRAMES);
+        fAnimation.Draw(fX * 8, fY * 8 - 8, ANIM_FRAMES[FrameIdx]);
+      end;
   end;
 end;
 
-procedure TSpring.Move(pTimeUsed:double);
+procedure TSpring.Move(ADeltaTime: Double);
 begin
-  if fState=sKicking then begin
-    fFase+=pTimeUsed*KICKANIMSPEED;
-    if fFase>1 then fState:=sIdle;
+  if fState = ssKicking then
+  begin
+    fPhase := fPhase + ADeltaTime * KICK_ANIM_SPEED;
+    if fPhase > 1.0 then
+    begin
+      fState := ssIdle;
+      fPhase := 0.0;
+    end;
   end;
 end;
 
 procedure TSpring.Kick;
 begin
-  if fState=sIdle then begin
-    fState:=sKicking;
-    PushedDown:=false;
-    fFase:=0;
+  if fState = ssIdle then
+  begin
+    fState := ssKicking;
+    PushedDown := False;
+    fPhase := 0.0;
   end;
 end;
 
 { TSprings }
 
-procedure TSprings.AddSpringAt(iX,iY:integer);
+constructor TSprings.Create;
 begin
-  Add(TSpring.Create(iX,iY));
+  inherited Create(True);
+end;
+
+procedure TSprings.AddSpringAt(AX, AY: Integer);
+begin
+  Add(TSpring.Create(AX, AY));
 end;
 
 procedure TSprings.Draw;
-var i:integer;
+var
+  I: Integer;
 begin
-  for i:=0 to Count-1 do Self[i].Draw;
+  for I := 0 to Count - 1 do
+    Items[I].Draw;
 end;
 
-procedure TSprings.Move(pTimeUsed:double);
-var i:integer;
+procedure TSprings.Move(ADeltaTime: Double);
+var
+  I: Integer;
 begin
-  for i:=0 to Count-1 do Self[i].Move(pTimeUsed);
+  for I := 0 to Count - 1 do
+    Items[I].Move(ADeltaTime);
 end;
 
-function TSprings.SpringAt(pX,pY:integer):TSpring;
-var i:integer;
+function TSprings.SpringAt(AX, AY: Integer): TSpring;
+var
+  I: Integer;
 begin
-  for i:=0 to Count-1 do begin
-    if (Self[i].X=pX) and (Self[i].Y=pY) then begin
-      Result:=Self[i];
-      exit;
-    end;
-  end;
-  raise Exception.Create(Format('Internal Error: No spring found at %d,%d!',[px,py]));
+  for I := 0 to Count - 1 do
+    if (Items[I].X = AX) and (Items[I].Y = AY) then
+      Exit(Items[I]);
+  raise Exception.CreateFmt('Internal Error: No spring found at %d,%d!', [AX, AY]);
 end;
 
 end.
-

@@ -1,4 +1,3 @@
 @echo off
 call ..\work\setenv.bat
-
-%LAZDIR%\lazbuild --build-mode=Debug FrankNStein.lpi
+%LAZDIR%\lazbuild.exe --build-mode=Debug FrankNStein.lpi

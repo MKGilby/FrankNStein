@@ -5,110 +5,123 @@
 
 unit FNSMapSelect;
 
-{$mode Delphi}{$H+}
-{define LimitFPS}
+{$mode delphi}{$H+}
 
 interface
 
-uses SysUtils, FNSPlay1Map, mk_sdl2;
+uses
+  SysUtils, FNSPlay1Map;
 
 type
-
   { TMapSelect }
 
-  TMapSelect=class
-    constructor Create(iStartMapNo:integer);
-    destructor Destroy; override;
-    function Run:integer;
+  TMapSelect = class
   private
-    fCurrentMapNo:integer;
-    fPlay1Map:TPlay1Map;
-    fDarkLayer:TStaticTexture;
+    fCurrentMapNo: Integer;
+    fPlay1Map: TPlay1Map;
+    procedure LoadPreview(AMapNo: Integer);
+  public
+    constructor Create(AStartMapNo: Integer);
+    destructor Destroy; override;
+
+    function Run: Integer;
   end;
 
 implementation
 
-uses sdl2, FNSShared, MKToolbox, ARGBImageUnit;
+uses
+  FNSShared, FNSEngine, FNSFont;
 
 { TMapSelect }
 
-constructor TMapSelect.Create(iStartMapNo:integer);
-var tmp:TARGBImage;
+constructor TMapSelect.Create(AStartMapNo: Integer);
 begin
-  fCurrentMapNo:=iStartMapNo;
-  fPlay1Map:=TPlay1Map.Create(fCurrentMapNo);
-  tmp:=TARGBImage.Create(LOGICALWINDOWWIDTH,LOGICALWINDOWHEIGHT-24);
-  try
-    tmp.Clear($80000000);
-    fDarkLayer:=TStaticTexture.Create(tmp);
-  finally
-    tmp.Free;
-  end;
+  inherited Create;
+  if (AStartMapNo >= 0) and (AStartMapNo < MapList.Count) then
+    fCurrentMapNo := AStartMapNo
+  else
+    fCurrentMapNo := 0;
+
+  fPlay1Map := nil;
+  LoadPreview(fCurrentMapNo);
 end;
 
 destructor TMapSelect.Destroy;
 begin
-  fDarkLayer.Free;
-  fPlay1Map.Free;
+  FreeAndNil(fPlay1Map);
   inherited Destroy;
 end;
 
-function TMapSelect.Run:integer;
+procedure TMapSelect.LoadPreview(AMapNo: Integer);
 begin
-  Result:=RES_NONE;
-  ClearKeys;
-  ClearControllerButtons;
+  FreeAndNil(fPlay1Map);
+  if MapList.Count > 0 then
+    fPlay1Map := TPlay1Map.Create(AMapNo);
+end;
+
+function TMapSelect.Run: Integer;
+begin
+  Result := RES_NONE;
+
   repeat
-    fPlay1Map.Draw;
-    PutTexture(0,0,fDarkLayer);
-    bar(0,LOGICALWINDOWHEIGHT-24,LOGICALWINDOWWIDTH,24,0,0,0);
-    PutTexturePart(32,80,0,0,LOGICALWINDOWWIDTH-32*2,32,fDarkLayer);
-    MM.Fonts['White'].OutText(MapList.MapNames[fCurrentMapNo],128,88,1);
-    MM.Fonts.OutText(#1'BY '#3+MapList.Authors[fCurrentMapNo],128,96,1);
-    if fCurrentMapNo>0 then begin
-      PutTexturePart(4,88,0,0,16,16,fDarkLayer);
-      MM.Fonts.OutText(#130,8,92,0);
-    end;
-    if fCurrentMapNo<MapList.Count-1 then begin
-      PutTexturePart(236,88,0,0,16,16,fDarkLayer);
-      MM.Fonts.OutText(#131,240,92,0);
-    end;
-    if Assigned(Controller) then begin
-      MM.Fonts['Purple'].OutText(#128' PLAY',0,184,0);
-      MM.Fonts['Purple'].OutText(#129' BACK',LOGICALWINDOWWIDTH,184,2);
-    end else begin
-      MM.Fonts.OutText(#5'USE '#6'ARROWS'#5' TO SELECT MAP',LOGICALWINDOWWIDTH div 2,LOGICALWINDOWHEIGHT-24,1);
-      MM.Fonts.OutText(#5'PRESS '#6'SPACE'#5' TO CONTINUE',LOGICALWINDOWWIDTH div 2,LOGICALWINDOWHEIGHT-16,1);
-      MM.Fonts.OutText(#6'ESCAPE'#5' TO GO BACK',LOGICALWINDOWWIDTH div 2,LOGICALWINDOWHEIGHT-8,1);
+    Engine.BeginLogicalFrame(MakeColor(0, 0, 0, 255));
+
+      if Assigned(fPlay1Map) then
+        fPlay1Map.Draw;
+
+      // Semi-transparent dark layer over map preview
+      Engine.DrawBar(0, 0, LOGICAL_WINDOW_WIDTH, LOGICAL_WINDOW_HEIGHT - 24, MakeColor(0, 0, 0, 128));
+      // Solid black bottom help bar
+      Engine.DrawBar(0, LOGICAL_WINDOW_HEIGHT - 24, LOGICAL_WINDOW_WIDTH, 24, MakeColor(0, 0, 0, 255));
+      // Darker center banner for map name & author
+      Engine.DrawBar(32, 80, LOGICAL_WINDOW_WIDTH - 64, 32, MakeColor(0, 0, 0, 128));
+
+      MM.Fonts['White'].OutText(MapList.MapNames[fCurrentMapNo], LOGICAL_WINDOW_WIDTH div 2, 88, mjCenter);
+      MM.Fonts.OutText(#1'BY '#3 + MapList.Authors[fCurrentMapNo], LOGICAL_WINDOW_WIDTH div 2, 96, mjCenter);
+
+      if fCurrentMapNo > 0 then
+      begin
+        Engine.DrawBar(4, 88, 16, 16, MakeColor(0, 0, 0, 128));
+        MM.Fonts.OutText(#130, 8, 92, mjLeft);
+      end;
+      if fCurrentMapNo < MapList.Count - 1 then
+      begin
+        Engine.DrawBar(236, 88, 16, 16, MakeColor(0, 0, 0, 128));
+        MM.Fonts.OutText(#131, 240, 92, mjLeft);
+      end;
+
+      if Engine.HasGamepad then
+      begin
+        MM.Fonts['Purple'].OutText(#128' PLAY', 0, 184, mjLeft);
+        MM.Fonts['Purple'].OutText(#129' BACK', LOGICAL_WINDOW_WIDTH, 184, mjRight);
+      end
+      else
+      begin
+        MM.Fonts.OutText(#5'USE '#6'ARROWS'#5' TO SELECT MAP', LOGICAL_WINDOW_WIDTH div 2, LOGICAL_WINDOW_HEIGHT - 24, mjCenter);
+        MM.Fonts.OutText(#5'PRESS '#6'SPACE'#5' TO CONTINUE', LOGICAL_WINDOW_WIDTH div 2, LOGICAL_WINDOW_HEIGHT - 16, mjCenter);
+        MM.Fonts.OutText(#6'ESCAPE'#5' TO GO BACK', LOGICAL_WINDOW_WIDTH div 2, LOGICAL_WINDOW_HEIGHT - 8, mjCenter);
+      end;
+
+    Engine.EndLogicalFrame;
+
+    if Engine.IsLeftPressed and (fCurrentMapNo > 0) then
+    begin
+      Dec(fCurrentMapNo);
+      LoadPreview(fCurrentMapNo);
+    end
+    else if Engine.IsRightPressed and (fCurrentMapNo < MapList.Count - 1) then
+    begin
+      Inc(fCurrentMapNo);
+      LoadPreview(fCurrentMapNo);
     end;
 
-    {$ifndef LimitFPS} FlipNoLimit; {$else} Flip; {$endif}
-    HandleMessages;
-    if (controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_LEFT] or keys[SDL_SCANCODE_LEFT])
-       and (fCurrentMapNo>0) then begin
-      fPlay1Map.Free;
-      dec(fCurrentMapNo);
-      fPlay1Map:=TPlay1Map.Create(fCurrentMapNo);
-      keys[SDL_SCANCODE_LEFT]:=false;
-      controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_LEFT]:=false;
-    end;
-    if (controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT] or keys[SDL_SCANCODE_RIGHT])
-       and (fCurrentMapNo<MapList.Count-1) then begin
-      fPlay1Map.Free;
-      inc(fCurrentMapNo);
-      fPlay1Map:=TPlay1Map.Create(fCurrentMapNo);
-      keys[SDL_SCANCODE_RIGHT]:=false;
-      controllerbuttons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT]:=false;
-    end;
-    if keys[SDL_SCANCODE_RETURN] or keys[SDL_SCANCODE_SPACE] or
-       controllerbuttons[SDL_CONTROLLER_BUTTON_A] then Result:=fCurrentMapNo+1;
-    if keys[SDL_SCANCODE_ESCAPE] or
-       controllerbuttons[SDL_CONTROLLER_BUTTON_B] then Result:=RES_BACK;
-    if Terminate then Result:=RES_TERMINATE;
-  until Result<>RES_NONE;
-  ClearKeys;
-  ClearControllerButtons;
+    if Engine.IsConfirmPressed then
+      Result := fCurrentMapNo + 1
+    else if Engine.IsBackPressed then
+      Result := RES_BACK
+    else if Engine.ShouldTerminate then
+      Result := RES_TERMINATE;
+  until Result <> RES_NONE;
 end;
 
 end.
-
