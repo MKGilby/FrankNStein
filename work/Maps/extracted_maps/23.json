@@ -32,7 +32,7 @@
   "Monsters" : [
     { "Row" : 7,
       "Left" : 0,
-      "Right" : 192,
+      "Right" : 184,
       "Start" : 40,
       "PPS" : 10.67,
       "AnimationNo" : 1,
@@ -71,7 +71,7 @@
       "OrigInk" : 5
     },
     { "Row" : 10,
-      "Left" : 160,
+      "Left" : 168,
       "Right" : 240,
       "Start" : 168,
       "PPS" : 6.4,

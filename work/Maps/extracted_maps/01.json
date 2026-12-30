@@ -31,7 +31,7 @@
   "OrigWallTile" : 0,
   "Monsters" : [
     { "Row" : 12,
-      "Left" : 120,
+      "Left" : 128,
       "Right" : 240,
       "Start" : 128,
       "PPS" : 16,
@@ -41,8 +41,8 @@
       "OrigInk" : 5
     },
     { "Row" : 15,
-      "Left" : 0,
-      "Right" : 176,
+      "Left" : 8,
+      "Right" : 168,
       "Start" : 8,
       "PPS" : 5.33,
       "AnimationNo" : 1,

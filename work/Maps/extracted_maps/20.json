@@ -18,7 +18,7 @@
     "    </                    L>   |",
     ":  </     ---^---:^-5-     L>  |",
     "  </     </  |    |  L>     L> v",
-    "        </   |    |   L:",
+    "        </   |    |   L>",
     "       </    |    |    L>",
     ":-3-- </     | :- |     L> --4--",
     "             v    v",
@@ -65,7 +65,7 @@
       "Right" : 104,
       "Start" : 40,
       "PPS" : 16,
-      "AnimationNo" : 1,
+      "AnimationNo" : 8,
       "OrigMonsterIdx" : 13,
       "OrigDelay" : 2,
       "OrigInk" : 5

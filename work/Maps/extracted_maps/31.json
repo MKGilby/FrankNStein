@@ -11,7 +11,7 @@
     "",
     "",
     "",
-    "--------              -:--",
+    "---------             -:--",
     "        L>",
     "         L>         L>",
     "3()()()   ---7       L>",
@@ -35,7 +35,7 @@
       "Right" : 200,
       "Start" : 96,
       "PPS" : 16,
-      "AnimationNo" : 1,
+      "AnimationNo" : 13,
       "OrigMonsterIdx" : 14,
       "OrigDelay" : 2,
       "OrigInk" : 6
