@@ -3,8 +3,7 @@
 .\source
 .\work
 .\*.bat
-.\readme.md
+.\*.md
 .\license.txt
-.\readme-sdl.txt
 .\copyright.txt
 .\backup.txt
